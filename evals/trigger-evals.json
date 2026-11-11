@@ -1,0 +1,82 @@
+[
+  {
+    "query": "I got an error when copying cmp_DateRangeInput.yml into Power Apps: \"Custom input property of kind 'Input' requires a non-empty 'Default' formula\". Can you fix it?",
+    "should_trigger": true
+  },
+  {
+    "query": "add a new screen to app/ that lists open review requests with a search box and a table, same look as the other screens",
+    "should_trigger": true
+  },
+  {
+    "query": "Studio's accessibility checker is flagging 'Missing accessible label' and 'Focus isn't showing' on the Review Projects screen, can you clean those up",
+    "should_trigger": true
+  },
+  {
+    "query": "ModernTextInput says unknown property HintText (PA2108) after I pasted the screen, what's wrong?",
+    "should_trigger": true
+  },
+  {
+    "query": "fix the gallery on the Submit Agency screen, it still has the old Label and Rectangle controls Studio added",
+    "should_trigger": true
+  },
+  {
+    "query": "I want to resume work on the v2 prototype. Please review the proposal and TODO, then update the navigation sidebar component yaml",
+    "should_trigger": true
+  },
+  {
+    "query": "the progress bar on Edit Project stopped working after I clicked Update on it, something about Max",
+    "should_trigger": true
+  },
+  {
+    "query": "Seed a custom theme from our existing blue and build a preview screen for the pa.yaml so I can check colors",
+    "should_trigger": true
+  },
+  {
+    "query": "can you make this canvas app screen responsive? it's in 'Home Screen.pa.yaml' and the cards overflow on phones",
+    "should_trigger": true
+  },
+  {
+    "query": "write a user-defined function in App Formulas.fx that returns a table of the user's open items for the gallery",
+    "should_trigger": true
+  },
+  {
+    "query": "which fluent icon name should I use for a download button in my power app?",
+    "should_trigger": true
+  },
+  {
+    "query": "review this .pa.yaml diff before I merge \u2014 I want to make sure nobody added Label@ or Button@0.0.45 controls",
+    "should_trigger": true
+  },
+  {
+    "query": "Add a SharePoint list called Project Files to the app and a flow to upload documents",
+    "should_trigger": false
+  },
+  {
+    "query": "Write a Power Automate flow that sends an email when a SharePoint item is approved",
+    "should_trigger": false
+  },
+  {
+    "query": "what's the difference between Collect and ClearCollect in Power Fx? just a quick explanation",
+    "should_trigger": false
+  },
+  {
+    "query": "Build a Shiny dashboard with bslib cards and a value box for the project counts",
+    "should_trigger": false
+  },
+  {
+    "query": "Add a new column to the SharePoint list schema yaml and backfill existing items",
+    "should_trigger": false
+  },
+  {
+    "query": "Create an R function that reads the Workday EIB workbook and validates the sheet names",
+    "should_trigger": false
+  },
+  {
+    "query": "Use the canvas-apps plugin to connect to my open Studio session and compile the app",
+    "should_trigger": false
+  },
+  {
+    "query": "My Power BI report has a slow DAX measure, can you optimize it?",
+    "should_trigger": false
+  }
+]

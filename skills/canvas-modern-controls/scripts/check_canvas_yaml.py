@@ -1,0 +1,492 @@
+#!/usr/bin/env python3
+"""Check Power Apps canvas YAML (.pa.yaml / screen .yml) against the skill's rules.
+
+Usage:
+    python3 -I check_canvas_yaml.py [--schema] [--no-notes] [--no-a11y] [--no-warn] PATH ...
+
+PATH is a file, or a directory searched recursively for *.yml and *.pa.yaml.
+
+Findings have one of four severities. Only "problem" makes the exit status 1:
+
+  problem  classic controls; pre-2026 property names on modern controls;
+           properties Studio rejects (PA2108); Layout* on ManualLayout
+           containers; Input/Event custom properties without a Default
+           (PA2231); UpdateContext/loc* in components; self-referencing
+           properties; non-record Default on tab lists/dropdowns; invalid
+           FluentIcon names; ' #' in a plain formula; YAML syntax (PA1001);
+           with --schema, structure that breaks Microsoft's pa.schema.yaml.
+  note     previous versions of modern controls (Text@0.0.x, ...). Still
+           modern; update them in Studio (references/updates-2026.md).
+  a11y     static approximations of Studio's Accessibility checker
+           (references/accessibility.md).
+  warn     performance/copy-paste lint: CountRows(gallery.AllItems), data
+           mutated inside ForAll, a formula naming a control that exists only
+           in another file of the same folder.
+
+Exit status: 0 clean, 1 problems found, 2 usage or I/O error (including "no
+files found", so an empty glob cannot pass silently).
+
+This is not a substitute for Studio or compile_canvas: it cannot see Power Fx
+type errors. It only catches what the skill already knows about.
+"""
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+from typing import Iterable, Iterator, NamedTuple
+
+try:
+    import yaml
+except ImportError:  # pragma: no cover - environment problem, not a code path
+    sys.exit("check_canvas_yaml.py needs PyYAML: python3 -m pip install pyyaml")
+
+HERE = Path(__file__).resolve().parent
+SCHEMA_PATH = HERE.parent / "references" / "pa.schema.yaml"
+FLUENT_ICONS = frozenset((HERE / "fluent_icons.txt").read_text().split())
+
+# --- severities -------------------------------------------------------------
+PROBLEM, NOTE, A11Y, WARN = "problem", "note", "a11y", "warn"
+PREFIX = {PROBLEM: "", NOTE: "note: ", A11Y: "a11y: ", WARN: "warn: "}
+
+
+class Finding(NamedTuple):
+    line: int  # 1-based; 0 when there is no meaningful line (schema errors)
+    severity: str
+    message: str
+
+
+# --- rule data --------------------------------------------------------------
+# Truly classic controls: always a problem. Header@ and Table@/TableDataField@
+# are modern (Microsoft Learn), so they are deliberately absent.
+CLASSIC = re.compile(r"^(Label|Rectangle|Form|TypedDataCard|Attachments|Classic/.*)@")
+# Classic children Studio puts in a new gallery. Image@ is allowed: real pictures are fine.
+GALLERY_CLASSIC = re.compile(r"^(Label|Rectangle|Classic/.*)@")
+# Pre-2026 versions of modern controls: still work, Studio offers "Update".
+PREVIOUS_VERSION = re.compile(
+    r"^(Text|Button|Badge|TextInput|NumberInput|DatePicker|ComboBox|Progress)@"
+)
+# Property names replaced in the February 2026 updates (references/updates-2026.md).
+OLD_PROPS = frozenset({
+    "FontColor", "FontSize", "FontItalic", "FontUnderline", "FontStrikethrough",
+    "BorderRadius", "ThemeColor", "Weight", "Fields",
+})
+# Properties Studio rejects (PA2108), by control-name prefix. ModernNumberInput
+# really does use HintText; ModernTextInput uses Placeholder.
+WRONG_PROPS = {"ModernTextInput": {"HintText": "Placeholder"}}
+# A ManualLayout container has none of the AutoLayout container's own layout
+# properties. FillPortions and LayoutMin/Max* come from an AutoLayout parent and
+# are valid on any child, so they are not listed.
+LAYOUT_PROPS = re.compile(
+    r"^Layout(Direction|Gap|AlignItems|JustifyContent|Wrap|Overflow[XY]?)$"
+)
+# Enum values confirmed in Studio's autocomplete (add more once verified).
+KNOWN_ENUMS = {
+    "TabListAppearance": {"FilledCircular", "Subtle", "SubtleCircular", "Transparent"},
+}
+NONEXISTENT_ENUMS = ("TabListAlignment",)  # in Microsoft's docs, not in Studio
+ICON_CONTROLS = ("ModernButton", "ModernIcon", "ModernDataGridColumn")
+ICON_LITERAL = re.compile(r'^=\s*(?:"(\w+)"|FluentIcon\.(\w+))\s*$')
+RECORD_DEFAULT_CONTROLS = ("ModernTabList", "ModernDropdown")
+# A plain (unquoted, single-line) formula value: "Key: =expr".
+PLAIN_FORMULA = re.compile(r"^(\s*)([A-Za-z0-9_]+): (=.*)$")
+
+# Accessibility. Studio flags every control a screen reader user can reach, and
+# lists buttons and text with their own Text too; the fix is AccessibleLabel: =Self.Text.
+INTERACTIVE = frozenset({
+    "ModernButton", "ModernCombobox", "ModernDropdown", "ModernTextInput",
+    "ModernNumberInput", "ModernDatePicker", "ModernCheckbox", "ModernToggle",
+    "ModernSwitch", "ModernRadio", "ModernSlider", "ModernRating",
+    "ModernInformationButton", "ModernText", "ModernBadge", "ModernAttachments",
+    "ModernTabList", "ModernDataGrid", "Toolbar", "Table", "Gallery",
+    "TextInput", "ComboBox", "DatePicker", "NumberInput", "Button",
+})  # Timer has no AccessibleLabel (PA2108), so it is not listed.
+# Containers that are focusable as a whole; being out of the tab order is not a defect.
+TAB_EXEMPT = frozenset({"Gallery", "Table", "ModernDataGrid"})
+# Pictures and icons are decorative (hidden from screen readers) unless they act as buttons.
+PICTURE = frozenset({"Image", "ModernIcon", "ModernAvatar", "Classic/Icon"})
+FOCUS_THICKNESS = ("FocusedBorderThickness", "FocusBorderThickness")
+
+# Formula lint
+MUTATORS = r"Patch|Collect|ClearCollect|Remove|RemoveIf|UpdateIf|Clear"
+COUNT_ALLITEMS = re.compile(r"\bCountRows\(\s*[\w.]+\.AllItems\s*\)")
+CONTROL_DEF = re.compile(r"^\s*- (\w+):\s*\n\s+Control:", re.M)
+# Control names look like "prefix_Name" (btn_Save); plain words are never flagged.
+CONTROL_NAME_USE = re.compile(r"\b[A-Za-z]\w*_\w+\b")
+
+
+class Loader(yaml.SafeLoader):
+    """SafeLoader that reads a bare `=` as the string "=" instead of YAML's !!value."""
+
+
+Loader.add_constructor("tag:yaml.org,2002:value", lambda loader, node: "=")
+
+
+# --- YAML node helpers (compose() nodes keep line numbers) --------------------
+def scalar(node) -> str | None:
+    """The text of a scalar node, or None for anything else (or a missing node)."""
+    return node.value if isinstance(node, yaml.ScalarNode) else None
+
+
+def items(node) -> list[tuple[str, yaml.Node, yaml.Node]]:
+    """(key text, key node, value node) for each entry of a mapping node, else []."""
+    if isinstance(node, yaml.MappingNode):
+        return [(scalar(k) or "", k, v) for k, v in node.value]
+    return []
+
+
+def child(node, key: str):
+    """The value node under `key` in a mapping node, or None."""
+    for name, _, value in items(node):
+        if name == key:
+            return value
+    return None
+
+
+def line_of(node) -> int:
+    return node.start_mark.line + 1
+
+
+# --- formula lint -----------------------------------------------------------
+def strip_formula(text: str) -> str:
+    """Blank out string literals and comments, keeping length and newlines.
+
+    Lets the regexes below ignore `Patch(` inside "..." or a // comment.
+    Power Fx escapes a quote inside a string by doubling it.
+    """
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        if text[i] == '"':
+            j = i + 1
+            while j < n:
+                if text[j] == '"':
+                    if j + 1 < n and text[j + 1] == '"':
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append('"' + " " * (j - i - 1) + '"')
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(" " * (j - i))
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
+
+
+def split_call_args(code: str, start: int) -> list[str]:
+    """Top-level arguments of the call whose `(` ends just before `start`."""
+    depth, args, arg_start = 1, [], start
+    for i in range(start, len(code)):
+        c = code[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                args.append(code[arg_start:i])
+                break
+        elif c == "," and depth == 1:
+            args.append(code[arg_start:i])
+            arg_start = i + 1
+    return args
+
+
+def has_mutating_forall(code: str) -> bool:
+    """True if any ForAll( body (2nd argument onward) calls a data mutator."""
+    for m in re.finditer(r"\bForAll\s*\(", code):
+        body = ",".join(split_call_args(code, m.end())[1:])
+        if re.search(r"\b(" + MUTATORS + r")\s*\(", body):
+            return True
+    return False
+
+
+class Context:
+    """Per-run state: which control names each file in a folder defines.
+
+    Used only for the copy-paste check ("this formula names a control that
+    exists only in another screen"). Names are indexed per file so a file is
+    compared with its siblings, not with itself.
+    """
+
+    def __init__(self, files: Iterable[Path]) -> None:
+        self.names: dict[Path, set[str]] = {}
+        files = list(files)
+        for f in {sib for p in files for sib in p.parent.glob("*.yml")} | set(files):
+            try:
+                self.names[f.resolve()] = set(CONTROL_DEF.findall(f.read_text(encoding="utf-8")))
+            except (OSError, UnicodeDecodeError):
+                continue  # unreadable siblings are reported when (and if) they are checked
+
+    def only_elsewhere(self, path: Path) -> set[str]:
+        mine = self.names.get(path.resolve())
+        if mine is None:
+            return set()
+        others = set().union(*(v for k, v in self.names.items() if k != path.resolve()))
+        return others - mine
+
+
+def lint_formula(where: str, line: int, text: str, elsewhere: set[str]) -> Iterator[Finding]:
+    code = strip_formula(text)
+    if COUNT_ALLITEMS.search(code):
+        yield Finding(line, WARN, f"{where}: CountRows(gallery.AllItems); use gallery.AllItemsCount (references/formulas-and-components.md)")
+    if has_mutating_forall(code):
+        yield Finding(line, WARN, f"{where}: collection or data source mutated inside ForAll; pass ForAll to one Patch/Collect call (references/formulas-and-components.md)")
+    for ident in sorted(set(CONTROL_NAME_USE.findall(code)) & elsewhere):
+        yield Finding(line, WARN, f"{where}: refers to {ident}, a control defined only in another file (copy-paste from another screen?)")
+
+
+# --- per-control checks -------------------------------------------------------
+def check_control(name: str, node, in_component: bool, gallery_depth: int,
+                  elsewhere: set[str]) -> Iterator[Finding]:
+    ctl = scalar(child(node, "Control")) or ""
+    variant = scalar(child(node, "Variant")) or ""
+    line = line_of(node)
+    where = f"{name} ({ctl})"
+    is_modern = ctl.startswith(("Modern", "Toolbar"))
+
+    if CLASSIC.match(ctl):
+        yield Finding(line, PROBLEM, f"{where}: classic control; see SKILL.md 'Never write these'")
+    elif PREVIOUS_VERSION.match(ctl):
+        yield Finding(line, NOTE, f"{where}: previous version of a modern control; update in Studio after reading its update guide (references/updates-2026.md)")
+    if gallery_depth and GALLERY_CLASSIC.match(ctl):
+        yield Finding(line, PROBLEM, f"{where}: classic control inside a gallery template")
+
+    props = child(node, "Properties")
+    for key, key_node, value_node in items(props):
+        pl = line_of(key_node)
+        text = scalar(value_node) or ""
+        yield from lint_formula(where, pl, text, elsewhere)
+        yield from check_property(where, ctl, variant, is_modern, in_component, key, pl, text)
+    yield from check_accessibility(where, ctl, props, line)
+    yield from walk_children(child(node, "Children"), in_component,
+                             gallery_depth + ctl.startswith("Gallery"), elsewhere)
+
+
+def check_property(where: str, ctl: str, variant: str, is_modern: bool,
+                   in_component: bool, key: str, pl: int, text: str) -> Iterator[Finding]:
+    if is_modern and key in OLD_PROPS:
+        yield Finding(pl, PROBLEM, f"{where}: pre-2026 property {key}; see references/updates-2026.md")
+    if key == "Icon" and ctl.startswith(ICON_CONTROLS):
+        m = ICON_LITERAL.match(text)
+        icon = m and (m.group(1) or m.group(2))
+        if icon and icon not in FLUENT_ICONS:
+            yield Finding(pl, PROBLEM, f"{where}: icon {icon} is not a FluentIcon name; see references/fluent-icons.md")
+    for prefix, renames in WRONG_PROPS.items():
+        if ctl.startswith(prefix) and key in renames:
+            yield Finding(pl, PROBLEM, f"{where}: unknown property {key} (PA2108); use {renames[key]}")
+    if ctl.startswith("GroupContainer") and variant == "ManualLayout" and LAYOUT_PROPS.match(key):
+        yield Finding(pl, PROBLEM, f"{where}: {key} not allowed on ManualLayout (PA2108)")
+    for enum in NONEXISTENT_ENUMS:
+        if re.search(r"\b" + enum + r"\.", text):
+            yield Finding(pl, PROBLEM, f'{where}: {enum} is not a real enum in Studio; use plain text such as ="Start"')
+    for enum, valid in KNOWN_ENUMS.items():
+        for m in re.finditer(r"\b" + enum + r"\.(\w+)", text):
+            if m.group(1) not in valid:
+                yield Finding(pl, PROBLEM, f"{where}: {enum}.{m.group(1)} is not valid in Studio; use one of {sorted(valid)}")
+    if re.fullmatch(r"=\s*Self\." + re.escape(key) + r"\s*", text):
+        yield Finding(pl, PROBLEM, f"{where}: {key} references itself (circular)")
+    if in_component and re.search(r"\bUpdateContext\b|\bloc[A-Z]\w*", text):
+        yield Finding(pl, PROBLEM, f"{where}: UpdateContext/loc* not allowed in a component")
+    if ctl.startswith(RECORD_DEFAULT_CONTROLS) and key == "Default":
+        # A plain string or bare identifier is not a record from Items.
+        if re.fullmatch(r'=\s*("[^"]*"|\w+)\s*', text):
+            yield Finding(pl, PROBLEM, f'{where}: Default must be a record like {{Value: "x"}}')
+
+
+def check_accessibility(where: str, ctl: str, props, line: int) -> Iterator[Finding]:
+    """Static approximations of Studio's Accessibility checker (it can't see defaults)."""
+    base = ctl.split("@")[0]
+    p = {key: (scalar(v) or "") for key, _, v in items(props)}
+    label_empty = p.get("AccessibleLabel", "").strip() in ("", "=", '=""')
+    tab = p.get("TabIndex", "").lstrip("=").strip()
+    tab_n = int(tab) if re.fullmatch(r"-?\d+", tab) else None
+    accepts = p.get("AcceptsFocus", "").lstrip("=").strip().lower()
+    out_of_tab = accepts == "false" or (tab_n is not None and tab_n < 0)
+    is_picture = base in PICTURE
+    has_onselect = p.get("OnSelect", "").strip().lstrip("=").strip() != ""
+    clickable = is_picture and (
+        has_onselect or accepts == "true" or (tab_n is not None and tab_n >= 0)
+    )
+    no_text = base in ("ModernText", "ModernBadge") and p.get("Text", "").strip() in ("", "=", '=""')
+
+    if label_empty and not no_text and (clickable or (base in INTERACTIVE and not out_of_tab)):
+        yield Finding(line, A11Y, f"{where}: Missing accessible label; set AccessibleLabel (references/accessibility.md)")
+    if is_picture and not clickable and not label_empty:
+        yield Finding(line, A11Y, f"{where}: decorative picture/icon has an AccessibleLabel; clear it or make it interactive")
+    if clickable and out_of_tab:
+        yield Finding(line, A11Y, f"{where}: Missing tab stop; clickable control has AcceptsFocus false / TabIndex -1")
+    elif base in INTERACTIVE and out_of_tab and base not in TAB_EXEMPT:
+        yield Finding(line, A11Y, f"{where}: Missing tab stop; interactive control is out of the tab order (AcceptsFocus false / TabIndex -1)")
+    if base == "ModernText" and has_onselect:
+        yield Finding(line, A11Y, f"{where}: text with OnSelect is not keyboard reachable; use ModernButton (Appearance Transparent or Subtle)")
+    if tab_n is not None and tab_n > 0:
+        yield Finding(line, A11Y, f"{where}: TabIndex {tab_n} above 0 breaks the natural order; use 0 or -1")
+    for key in FOCUS_THICKNESS:
+        if p.get(key, "").lstrip("=").strip() == "0":
+            yield Finding(line, A11Y, f"{where}: Focus isn't showing; {key} is 0, use 2 or more")
+
+
+def walk_children(node, in_component: bool, gallery_depth: int,
+                  elsewhere: set[str]) -> Iterator[Finding]:
+    """Visit every control under a Children list or a name -> control mapping."""
+    if isinstance(node, yaml.SequenceNode):
+        for entry in node.value:
+            yield from walk_children(entry, in_component, gallery_depth, elsewhere)
+    elif isinstance(node, yaml.MappingNode):
+        for key, _, value in items(node):
+            if child(value, "Control") is not None:
+                yield from check_control(key, value, in_component, gallery_depth, elsewhere)
+            else:
+                yield from walk_children(value, in_component, gallery_depth, elsewhere)
+
+
+def check_components(node, elsewhere: set[str]) -> Iterator[Finding]:
+    for cname, _, cnode in items(node):
+        for key, key_node, prop in items(child(cnode, "CustomProperties")):
+            kind = scalar(child(prop, "PropertyKind"))
+            default = scalar(child(prop, "Default")) or ""
+            if kind in ("Input", "Event") and not default.strip().lstrip("=").strip():
+                hint = "=false" if kind == "Event" else '=0, =false, =""'
+                yield Finding(line_of(key_node), PROBLEM, f"{cname}.{key}: {kind} property needs a non-empty Default formula, not a bare '=' (e.g. {hint}, =Blank()) (PA2231)")
+        yield from walk_children(child(cnode, "Children"), True, 0, elsewhere)
+
+
+# --- per-file checks ----------------------------------------------------------
+def check_plain_formulas(text: str) -> Iterator[Finding]:
+    """' #' inside a plain scalar starts a YAML comment, silently dropping the rest."""
+    for n, raw in enumerate(text.split("\n"), 1):
+        m = PLAIN_FORMULA.match(raw)
+        if m and " #" in m.group(3) and not m.group(3).rstrip().endswith('"'):
+            yield Finding(n, PROBLEM, f"{m.group(2)}: ' #' in a plain formula; YAML drops the rest (use a |- block)")
+
+
+def schema_findings(text: str, validator) -> Iterator[Finding]:
+    data = yaml.load(text, Loader=Loader)
+    for err in sorted(validator.iter_errors(data), key=lambda e: [str(p) for p in e.path]):
+        loc = "/".join(str(p) for p in err.path)
+        yield Finding(0, PROBLEM, f"schema: {loc}: {err.message[:160]}")
+
+
+def load_schema_validator():
+    """(validator, None) for pa.schema.yaml, or (None, reason) if unavailable."""
+    try:
+        import jsonschema
+    except ImportError:
+        return None, "jsonschema is not installed (python3 -m pip install jsonschema)"
+    try:
+        schema = yaml.load(SCHEMA_PATH.read_text(encoding="utf-8"), Loader=Loader)
+        return jsonschema.Draft7Validator(schema), None
+    except Exception as exc:  # the published schema has a known bad regex; say so, don't hide findings
+        return None, f"{type(exc).__name__}: {str(exc)[:120]}"
+
+
+def check_file(path: Path, ctx: Context, validator=None) -> list[Finding]:
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return [Finding(0, PROBLEM, f"cannot read file: {exc}")]
+
+    findings = list(check_plain_formulas(text))
+    try:
+        root = yaml.compose(text)
+    except yaml.YAMLError as exc:
+        mark = getattr(exc, "problem_mark", None)
+        findings.append(Finding(mark.line + 1 if mark else 0, PROBLEM,
+                                f"YAML syntax (PA1001): {getattr(exc, 'problem', exc)}; use a |- block for formulas containing ': '"))
+        return findings
+    if root is None:
+        return findings
+
+    elsewhere = ctx.only_elsewhere(path)
+    screens = components = None
+    if isinstance(root, yaml.MappingNode):
+        screens, components = child(root, "Screens"), child(root, "ComponentDefinitions")
+    if screens is not None:
+        for _, _, screen in items(screens):
+            findings += walk_children(child(screen, "Children"), False, 0, elsewhere)
+    if components is not None:
+        findings += check_components(components, elsewhere)
+    if screens is None and components is None:
+        # A fragment: a list of controls, or a mapping of name -> control.
+        findings += walk_children(root, False, 0, elsewhere)
+
+    is_full_app = isinstance(root, yaml.MappingNode) and any(
+        child(root, k) is not None for k in ("Screens", "ComponentDefinitions", "App"))
+    if validator is not None and is_full_app:
+        findings += schema_findings(text, validator)
+    return sorted(set(findings))
+
+
+# --- command line -------------------------------------------------------------
+def collect_files(paths: Iterable[str]) -> tuple[list[Path], list[str]]:
+    """Expand files and directories (recursively) into a sorted list; report bad paths."""
+    files: set[Path] = set()
+    errors: list[str] = []
+    for raw in paths:
+        p = Path(raw)
+        if p.is_dir():
+            files.update(p.rglob("*.yml"))
+            files.update(p.rglob("*.pa.yaml"))
+        elif p.is_file():
+            files.add(p)
+        else:
+            errors.append(f"{raw}: no such file or directory")
+    return sorted(files), errors
+
+
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="Check canvas app YAML against the skill's rules.")
+    ap.add_argument("paths", nargs="+", metavar="PATH", help="file or directory (searched recursively)")
+    ap.add_argument("--schema", action="store_true", help="also validate structure against references/pa.schema.yaml (needs jsonschema)")
+    ap.add_argument("--no-notes", action="store_true", help="hide previous-version notes")
+    ap.add_argument("--no-a11y", action="store_true", help="hide accessibility warnings")
+    ap.add_argument("--no-warn", action="store_true", help="hide lint warnings")
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+    hidden = {NOTE: args.no_notes, A11Y: args.no_a11y, WARN: args.no_warn}
+
+    files, errors = collect_files(args.paths)
+    for err in errors:
+        print(err, file=sys.stderr)
+    if not files:
+        print("no .yml or .pa.yaml files found", file=sys.stderr)
+        return 2
+
+    validator = None
+    if args.schema:
+        validator, reason = load_schema_validator()
+        if validator is None:
+            print(f"schema check skipped: {reason}", file=sys.stderr)
+
+    ctx = Context(files)
+    counts = {PROBLEM: 0, NOTE: 0, A11Y: 0, WARN: 0}
+    for f in files:
+        for finding in check_file(f, ctx, validator):
+            if hidden.get(finding.severity):
+                continue
+            counts[finding.severity] += 1
+            print(f"{f.name}:{finding.line}: {PREFIX[finding.severity]}{finding.message}")
+    print(f"{len(files)} file(s) checked, {counts[PROBLEM]} problem(s), {counts[NOTE]} update note(s), "
+          f"{counts[A11Y]} accessibility warning(s), {counts[WARN]} lint warning(s)")
+    if errors:
+        return 2
+    return 1 if counts[PROBLEM] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

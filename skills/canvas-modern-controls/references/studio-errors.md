@@ -1,0 +1,20 @@
+# Studio paste and validation errors
+
+Errors seen when pasting YAML into Studio or validating a screen, with the fix.
+The checker (`scripts/check_canvas_yaml.py`) flags the ones marked ✔.
+
+| Error / symptom | Cause | Fix |
+|---|---|---|
+| PA1001 "found invalid mapping" ✔ | A plain `Key: =...` value contains `: ` (every record literal like `{Value: "x"}`) | Use a `\|-` block scalar. Scan for `^\s*\w+: =.*(: \| #)` |
+| Formula silently truncated ✔ | A plain scalar contains ` #`, which YAML reads as a comment | `\|-` block scalar |
+| PA2108 unknown property ✔ | `HintText` on `ModernTextInput` (use `Placeholder`; `ModernNumberInput` does use `HintText`); `Tooltip` on `ModernText`; `Layout*` on a `ManualLayout` container; `AccessibleLabel` on `Timer` | Use the right property, or switch the container to `Variant: AutoLayout`. `FillPortions` and `LayoutMin/Max*` are fine on any child of an AutoLayout parent |
+| PA2231 "Custom input property of kind 'Input' requires a non-empty 'Default' formula" ✔ | Custom `Input`/`Event` property with `Default: =` | `Event`: `=false`. `Input`: `=0`, `=""`, `=false` or `=Blank()`. A record/table property needs the real columns, not `Table()` |
+| "Name isn't valid. 'locX' isn't recognized" ✔ | `UpdateContext` or `loc*` variable inside a component | `Set(varX, ...)` or a custom property |
+| "Expected a value compatible with 'Items'" ✔ | `ModernTabList`/`ModernDropdown` `Default` is a string | A record from `Items`: `={Value: "Details"}` |
+| Circular reference ✔ | `Height: =Self.Height` | Compute from children: `child1.Height + child2.Height + gaps + Self.PaddingTop + Self.PaddingBottom` |
+| "Unknown type Table" | A user-defined function returns a bare `Table` | Declare `Rows := Type([ Row ])` and return `: Rows`, return a scalar, or inline the expression |
+| Column `Text` rejects the formula | `ModernDataGridColumn` `Text` can't use `CountRows`, `Filter`, `LookUp`, `Sum` | Add the value to the grid's `Items` with `AddColumns`, use `ThisItem.Column` |
+| `'Content' isn't recognized` | Reading `Self.Content` on `ModernBadge` | Repeat the expression or use a variable |
+| `.Max` on a progress bar is gone | `ModernProgressBar` hides `Max` from other controls | Put the rule in a UDF; see `progress-bar.md` |
+| Icon doesn't render ✔ | Name isn't a FluentIcon | `fluent-icons.md` |
+| Enum not found ✔ | `TabListAlignment.*` (docs only) or a wrong `TabListAppearance` value | `updates-2026.md`; use plain text for alignment |
