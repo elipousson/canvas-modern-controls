@@ -2,8 +2,9 @@
 
 There is no modern Gallery. `Gallery@2.15.0` is still the right control (it is
 what Studio inserts), but a gallery added with default settings comes with
-**classic** children. See `screens/sample-gallery-screen.yml`,
-which is Studio's unedited output for three layouts.
+**classic** children. See `screens/GalleryLayouts.yml`,
+which is Studio's default output for three layouts (classic children kept on
+purpose), with sample items added.
 
 | Default layout `Variant` | Default children (classic) |
 |---|---|

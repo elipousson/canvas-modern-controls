@@ -101,6 +101,9 @@ INTERACTIVE = frozenset({
     "ModernInformationButton", "ModernText", "ModernBadge", "ModernAttachments",
     "ModernTabList", "ModernDataGrid", "Toolbar", "Table", "Gallery",
     "TextInput", "ComboBox", "DatePicker", "NumberInput", "Button",
+    "Classic/Button", "Classic/TextInput", "Classic/Dropdown", "Classic/ComboBox",
+    "Classic/CheckBox", "Classic/Toggle", "Classic/Slider", "Classic/Rating",
+    "Classic/DatePicker", "Classic/Radio", "Classic/Timer",
 })  # Timer has no AccessibleLabel (PA2108), so it is not listed.
 # Containers that are focusable as a whole; being out of the tab order is not a defect.
 TAB_EXEMPT = frozenset({"Gallery", "Table", "ModernDataGrid"})
@@ -276,7 +279,7 @@ def check_control(name: str, node, in_component: bool, gallery_depth: int,
 
 def check_property(where: str, ctl: str, variant: str, is_modern: bool,
                    in_component: bool, key: str, pl: int, text: str) -> Iterator[Finding]:
-    if is_modern and key in OLD_PROPS:
+    if is_modern and key in OLD_PROPS and not (key == "BorderRadius" and ctl.startswith("ModernCard")):
         yield Finding(pl, PROBLEM, f"{where}: pre-2026 property {key}; see references/updates-2026.md")
     if key == "Icon" and ctl.startswith(ICON_CONTROLS):
         m = ICON_LITERAL.match(text)
@@ -321,7 +324,9 @@ def check_accessibility(where: str, ctl: str, props, line: int) -> Iterator[Find
     )
     no_text = base in ("ModernText", "ModernBadge") and p.get("Text", "").strip() in ("", "=", '=""')
 
-    if label_empty and not no_text and (clickable or (base in INTERACTIVE and not out_of_tab)):
+    # Studio's checker did not ask classic controls for AccessibleLabel (DocRouterFree.msapp: 0 of 95
+    # classic buttons), so classic controls only get the tab-stop check.
+    if label_empty and not no_text and not base.startswith("Classic/") and (clickable or (base in INTERACTIVE and not out_of_tab)):
         yield Finding(line, A11Y, f"{where}: Missing accessible label; set AccessibleLabel (references/accessibility.md)")
     if is_picture and not clickable and not label_empty:
         yield Finding(line, A11Y, f"{where}: decorative picture/icon has an AccessibleLabel; clear it or make it interactive")
@@ -359,7 +364,13 @@ def check_components(node, elsewhere: set[str]) -> Iterator[Finding]:
             default = scalar(child(prop, "Default")) or ""
             if kind in ("Input", "Event") and not default.strip().lstrip("=").strip():
                 hint = "=false" if kind == "Event" else '=0, =false, =""'
-                yield Finding(line_of(key_node), PROBLEM, f"{cname}.{key}: {kind} property needs a non-empty Default formula, not a bare '=' (e.g. {hint}, =Blank()) (PA2231)")
+                msg = f"{cname}.{key}: {kind} property needs a non-empty Default formula, not a bare '=' (e.g. {hint}, =Blank()) (PA2231)"
+                # Studio itself exports `Default: =` for Event properties that return
+                # None, so flag those as a warning, not a problem (seen in DocRouterFree.msapp).
+                if kind == "Event" and (scalar(child(prop, "ReturnType")) or "").strip() == "None":
+                    yield Finding(line_of(key_node), WARN, msg + "; Studio exports this form, so it may paste fine")
+                else:
+                    yield Finding(line_of(key_node), PROBLEM, msg)
         yield from walk_children(child(cnode, "Children"), True, 0, elsewhere)
 
 

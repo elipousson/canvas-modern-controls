@@ -116,6 +116,36 @@ def test_component_rules(tmp_path):
     assert any("PA2231" in m for m in msgs) and any("UpdateContext/loc*" in m for m in msgs)
 
 
+def test_studio_exported_event_default_is_a_warning_not_a_problem(tmp_path):
+    text = textwrap.dedent("""\
+        ComponentDefinitions:
+          cmp_A:
+            CustomProperties:
+              OnDone:
+                PropertyKind: Event
+                ReturnType: None
+                Default: =
+              Count:
+                PropertyKind: Input
+                Default: =
+            Children: []
+        """)
+    f = run(tmp_path, text)
+    assert not any("OnDone" in m for m in messages(f, "problem"))
+    assert any("OnDone" in m and "PA2231" in m for m in messages(f, "warn"))
+    assert any("Count" in m and "PA2231" in m for m in messages(f, "problem"))
+
+
+def test_classic_button_out_of_tab_order_is_flagged(tmp_path):
+    f = run(tmp_path, one("- btn_A:\n    Control: Classic/Button@2.2.0\n    Properties:\n      Text: =\"Go\"\n      TabIndex: =-1"))
+    assert any("Missing tab stop" in m for m in messages(f, "a11y"))
+
+
+def test_classic_button_without_label_is_not_asked_for_one(tmp_path):
+    f = run(tmp_path, one("- btn_A:\n    Control: Classic/Button@2.2.0\n    Properties:\n      Text: =\"\""))
+    assert not any("accessible label" in m for m in messages(f, "a11y"))
+
+
 def test_classic_child_in_gallery(tmp_path):
     f = run(tmp_path, one("- gal_A:\n    Control: Gallery@2.15.0\n    Children:\n      - lbl_A:\n          Control: Label@2.5.1"))
     assert any("gallery template" in m for m in messages(f, "problem"))
@@ -219,3 +249,10 @@ def test_skill_md_sample_screen_is_clean(tmp_path):
     import re
     block = re.search(r"```yaml\n(.*?)```", (SKILL / "SKILL.md").read_text(), re.S).group(1)
     assert run(tmp_path, block, "sample.pa.yaml") == []
+
+
+def test_borderradius_ok_on_card_but_not_elsewhere(tmp_path):
+    card = run(tmp_path, one("- c_A:\n    Control: ModernCard@1.3.0\n    Properties:\n      BorderRadius: =8"))
+    assert not any("BorderRadius" in m for m in messages(card, "problem"))
+    other = run(tmp_path, one("- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      BorderRadius: =8"))
+    assert any("BorderRadius" in m for m in messages(other, "problem"))

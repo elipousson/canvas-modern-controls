@@ -18,3 +18,5 @@ The checker (`scripts/check_canvas_yaml.py`) flags the ones marked ✔.
 | `.Max` on a progress bar is gone | `ModernProgressBar` hides `Max` from other controls | Put the rule in a UDF; see `progress-bar.md` |
 | Icon doesn't render ✔ | Name isn't a FluentIcon | `fluent-icons.md` |
 | Enum not found ✔ | `TabListAlignment.*` (docs only) or a wrong `TabListAppearance` value | `updates-2026.md`; use plain text for alignment |
+
+Note: Studio's own export writes `Default: =` for `Event` properties with `ReturnType: None` (seen in a public sample app), so the checker reports that case as a warning rather than a problem. `Input` properties and Events without `ReturnType: None` stay problems.

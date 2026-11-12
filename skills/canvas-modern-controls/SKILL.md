@@ -51,8 +51,16 @@ Two kinds of old control are handled differently:
 - **Previous version of a modern control** (`Text@0.0.x`, `Button@0.0.x`, `TextInput@`, `ComboBox@`, `DatePicker@`, `Badge@`, `NumberInput@`, `Progress@`): still works. Don't write new ones, leave existing ones alone unless asked, and update them in Studio after reading the update guide (`references/updates-2026.md` lists behavior changes: Text Input `OnChange` fires on blur; Combo Box `SelectMultiple` defaults to `true`).
 - **Looks old, is modern** (don't "fix"): `Header@0.0.44`, `Table@1.0.278` + `TableDataField@1.5.0`, `Toolbar@2.0.5`, `Gallery@2.15.0`. `Image@2.2.3` is fine for real pictures. Details in `references/replacements.md`.
 
-Property names: `Color`, `Size`, `Italic`, `Underline`, `FontWeight`, `RadiusTopLeft` (+3 corners); never `FontColor`, `FontSize`, `BorderRadius`, `Weight`, `ThemeColor`. `ModernTextInput` uses `Placeholder`, `ModernNumberInput` uses `HintText`.
+Property names: `Color`, `Size`, `Italic`, `Underline`, `FontWeight`, `RadiusTopLeft` (+3 corners) on most modern controls; never the old `FontColor`, `FontSize`, `Weight`, or Badge `ThemeColor` (use `Intent`). Names differ per control: `ModernCard` has a single `BorderRadius` (no `Radius*`) and `TitleColor`/`TitleSize`; `ModernBadge` text is `Content`. Check `describe_control` or the control's reference before carrying a property over from another control. `ModernTextInput` uses `Placeholder`, `ModernNumberInput` uses `HintText`.
 Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it.
+
+**Enum names.** Don't build an enum type name from the control name; the same property name can use different enums (`Appearance` is `ButtonAppearance` on a button, `BadgeAppearance` on a badge and plain `Appearance` on inputs). Use the names and members this skill documents (`ButtonAppearance`, `BadgeIntent`, `TabListAppearance`, ...). For anything it doesn't cover, copy the `Enum name:` line from `describe_control` or Studio's autocomplete. Quote a name that contains a dot or space (`='ButtonCanvas.Appearance'.Primary`) and a member that isn't a simple identifier (`=DecimalPrecision.'2'`).
+
+**Which version wins.** The versions pinned in this skill are an offline fallback. In this order:
+
+1. When a Canvas Authoring session is connected, copy `Control:` (and any `Variant` or component keywords) exactly from `describe_control`. Don't add, drop or change an `@version` by hand: every instance of a control type must use the same version, and a mismatch makes Studio bind the older template and report valid properties as unknown (for example "Unknown property 'Color' for control type 'Text'").
+2. In an existing app, match the version the app already uses for that control type.
+3. Otherwise use the version in this skill, and say it wasn't checked against Studio.
 
 ## Sample screen
 
@@ -76,18 +84,42 @@ Screens:
                 Properties:
                   Text: ="Edit request"
                   AccessibleLabel: =Self.Text
-            - txt_Name_EditRequest:
-                Control: ModernTextInput@1.1.2
+            - con_Field_Name_EditRequest:
+                Control: GroupContainer@1.5.0
+                Variant: AutoLayout
                 Properties:
-                  Default: =gblRequest.Title
-                  Placeholder: ="Request name"
-                  AccessibleLabel: ="Request name"
-            - cmb_Status_EditRequest:
-                Control: ModernCombobox@1.1.2
+                  LayoutDirection: =LayoutDirection.Vertical
+                  LayoutGap: =4
+                Children:
+                  - lbl_Name_EditRequest:
+                      Control: ModernText@1.0.0
+                      Properties:
+                        Text: ="Request name"
+                        AccessibleLabel: =Self.Text
+                  - txt_Name_EditRequest:
+                      Control: ModernTextInput@1.1.2
+                      Properties:
+                        Default: =gblRequest.Title
+                        Placeholder: ="Enter a name"
+                        AccessibleLabel: ="Request name"
+            - con_Field_Status_EditRequest:
+                Control: GroupContainer@1.5.0
+                Variant: AutoLayout
                 Properties:
-                  Items: =["Draft", "Submitted"]
-                  SelectMultiple: =false
-                  AccessibleLabel: ="Status"
+                  LayoutDirection: =LayoutDirection.Vertical
+                  LayoutGap: =4
+                Children:
+                  - lbl_Status_EditRequest:
+                      Control: ModernText@1.0.0
+                      Properties:
+                        Text: ="Status"
+                        AccessibleLabel: =Self.Text
+                  - cmb_Status_EditRequest:
+                      Control: ModernCombobox@1.1.2
+                      Properties:
+                        Items: =["Draft", "Submitted"]
+                        SelectMultiple: =false
+                        AccessibleLabel: ="Status"
             - btn_Save_EditRequest:
                 Control: ModernButton@1.0.0
                 Properties:
@@ -100,7 +132,7 @@ Screens:
                     Notify("Saved", NotificationType.Success)
 ```
 
-Gallery, toolbar, attachments, component and data grid samples are in their references.
+Each input sits in a field container with a visible `ModernText` label: a required input needs a persistent visible label beside it; `AccessibleLabel` and `Placeholder` don't replace it. Gallery, toolbar, attachments, component and data grid samples are in their references.
 
 ## Naming
 
@@ -141,13 +173,13 @@ Open one when the task matches.
 | `updates-2026.md` | Using or updating any modern control: renames, removed properties, behavior changes |
 | `yaml-structure.md` | File layout, top-level keys, component `CustomProperties`, data sources |
 | `studio-errors.md` | Studio rejects pasted YAML, or the checker reports a PA code |
-| `gallery.md`, `card.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `data-grid.md` | Adding that control |
+| `gallery.md`, `card.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
 | `responsive-layout.md`, `layout-pitfalls.md` | Sizing, wrapping, scrolling, clipped or overlapping content |
 | `theming.md` | `App.Theme`, colors, fonts, themes in components |
 | `accessibility.md` | Studio Accessibility checker issues |
 | `formulas-and-components.md` | Named formulas, UDFs, types, `ComponentDefinitions` |
 | `fluent-icons.md` | Choosing an `Icon` name |
-| `screens/*.yml` | Starting a screen from working layouts (`GridAndForm` and `HeaderAndForm` still contain a classic `Form@`; don't copy it) |
+| `screens/*.yml` | Starting a screen from working layouts (`ThemePreview` is a throwaway swatch screen for themes) (`GridAndForm` and `HeaderAndForm` still contain a classic `Form@`, and `GalleryLayouts` keeps Studio's classic gallery children on purpose; don't copy those) |
 
 ## Before handing back YAML
 

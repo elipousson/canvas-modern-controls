@@ -1,0 +1,333 @@
+# Throwaway screen for checking a modern theme. Left: every App.Theme.Colors slot as a
+# swatch (the generated slot values aren't in any file, so this is how to read them).
+# Right: colors currently hard-coded as RGBA(...) in an app, to map to slots; replace the
+# sample rows with your own. Top: sample controls and one badge per BadgeIntent, to see
+# the theme font and Primary color. Paste it into Studio, select the theme, and press
+# Play on the screen (or F5 from it). Delete it when the colors have been mapped.
+Screens:
+  Theme Preview:
+    Properties:
+      Fill: =RGBA(255, 255, 255, 1)
+    Children:
+      - con_Root_ThemePreview:
+          Control: GroupContainer@1.5.0
+          Variant: AutoLayout
+          Properties:
+            DropShadow: =DropShadow.None
+            Height: =Parent.Height
+            LayoutDirection: =LayoutDirection.Vertical
+            LayoutGap: =16
+            LayoutOverflowY: =LayoutOverflow.Scroll
+            PaddingBottom: =24
+            PaddingLeft: =24
+            PaddingRight: =24
+            PaddingTop: =24
+            Width: =Parent.Width
+          Children:
+            - txt_Title_ThemePreview:
+                Control: ModernText@1.0.0
+                Properties:
+                  AccessibleLabel: =Self.Text
+                  FillPortions: =0
+                  FontWeight: =FontWeight.Semibold
+                  Size: =20
+                  Text: ="Theme preview (App.Theme)"
+            - txt_Font_ThemePreview:
+                Control: ModernText@1.0.0
+                Properties:
+                  AccessibleLabel: =Self.Text
+                  FillPortions: =0
+                  Text: |-
+                    ="App.Theme.Font: " & App.Theme.Font
+            - con_Controls_ThemePreview:
+                Control: GroupContainer@1.5.0
+                Variant: AutoLayout
+                Properties:
+                  DropShadow: =DropShadow.None
+                  FillPortions: =0
+                  Height: =48
+                  LayoutAlignItems: =LayoutAlignItems.Center
+                  LayoutDirection: =LayoutDirection.Horizontal
+                  LayoutGap: =12
+                  Width: =Parent.Width
+                Children:
+                  - btn_Primary_ThemePreview:
+                      Control: ModernButton@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Text
+                        Appearance: =ButtonAppearance.Primary
+                        FillPortions: =0
+                        Icon: ="Save"
+                        Text: ="Primary button"
+                        Width: =150
+                  - btn_Secondary_ThemePreview:
+                      Control: ModernButton@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Text
+                        Appearance: =ButtonAppearance.Secondary
+                        FillPortions: =0
+                        Text: ="Secondary"
+                        Width: =120
+                  - btn_Subtle_ThemePreview:
+                      Control: ModernButton@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Text
+                        Appearance: =ButtonAppearance.Subtle
+                        FillPortions: =0
+                        Text: ="Subtle"
+                        Width: =100
+                  - bdg_Highlight_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        Appearance: =BadgeAppearance.Filled
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Highlight
+                        Content: ="Highlight badge"
+                        Width: =140
+                  - txt_Body_ThemePreview:
+                      Control: ModernText@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Text
+                        FillPortions: =0
+                        Text: |-
+                          ="Body text 14: The quick brown fox jumps over the lazy dog 0123456789"
+                        Width: =460
+            - con_Intents_ThemePreview:
+                Control: GroupContainer@1.5.0
+                Variant: AutoLayout
+                Properties:
+                  DropShadow: =DropShadow.None
+                  FillPortions: =0
+                  Height: =32
+                  LayoutAlignItems: =LayoutAlignItems.Center
+                  LayoutDirection: =LayoutDirection.Horizontal
+                  LayoutGap: =8
+                  Width: =Parent.Width
+                Children:
+                  - bdg_Neutral_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Neutral"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Neutral
+                        Width: =100
+                  - bdg_Highlight_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Highlight"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Highlight
+                        Width: =100
+                  - bdg_Informative_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Informative"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Informative
+                        Width: =100
+                  - bdg_Positive_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Positive"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Positive
+                        Width: =100
+                  - bdg_Attention_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Attention"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Attention
+                        Width: =100
+                  - bdg_Caution_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Caution"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Caution
+                        Width: =100
+                  - bdg_Urgent_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Urgent"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Urgent
+                        Width: =100
+                  - bdg_Critical_ThemePreview:
+                      Control: ModernBadge@1.0.0
+                      Properties:
+                        AccessibleLabel: =Self.Content
+                        Appearance: =BadgeAppearance.Filled
+                        Content: ="Critical"
+                        FillPortions: =0
+                        Intent: =BadgeIntent.Critical
+                        Width: =100
+            - con_Columns_ThemePreview:
+                Control: GroupContainer@1.5.0
+                Variant: AutoLayout
+                Properties:
+                  DropShadow: =DropShadow.None
+                  FillPortions: =0
+                  Height: =760
+                  LayoutAlignItems: =LayoutAlignItems.Start
+                  LayoutDirection: =LayoutDirection.Horizontal
+                  LayoutGap: =32
+                  Width: =Parent.Width
+                Children:
+                  - con_ThemeColors_ThemePreview:
+                      Control: GroupContainer@1.5.0
+                      Variant: AutoLayout
+                      Properties:
+                        DropShadow: =DropShadow.None
+                        FillPortions: =0
+                        Height: =Parent.Height
+                        LayoutDirection: =LayoutDirection.Vertical
+                        LayoutGap: =8
+                        Width: =360
+                      Children:
+                        - txt_ThemeColorsHeader_ThemePreview:
+                            Control: ModernText@1.0.0
+                            Properties:
+                              AccessibleLabel: =Self.Text
+                              FillPortions: =0
+                              FontWeight: =FontWeight.Semibold
+                              Text: ="App.Theme.Colors"
+                        - gal_ThemeColors_ThemePreview:
+                            Control: Gallery@2.15.0
+                            Variant: Vertical
+                            Properties:
+                              AccessibleLabel: ="Theme colors"
+                              Height: =700
+                              Items: |-
+                                =Table(
+                                    {Slot: "Darker70", Swatch: App.Theme.Colors.Darker70},
+                                    {Slot: "Darker60", Swatch: App.Theme.Colors.Darker60},
+                                    {Slot: "Darker50", Swatch: App.Theme.Colors.Darker50},
+                                    {Slot: "Darker40", Swatch: App.Theme.Colors.Darker40},
+                                    {Slot: "Darker30", Swatch: App.Theme.Colors.Darker30},
+                                    {Slot: "Darker20", Swatch: App.Theme.Colors.Darker20},
+                                    {Slot: "Darker10", Swatch: App.Theme.Colors.Darker10},
+                                    {Slot: "Primary", Swatch: App.Theme.Colors.Primary},
+                                    {Slot: "Lighter10", Swatch: App.Theme.Colors.Lighter10},
+                                    {Slot: "Lighter20", Swatch: App.Theme.Colors.Lighter20},
+                                    {Slot: "Lighter30", Swatch: App.Theme.Colors.Lighter30},
+                                    {Slot: "Lighter40", Swatch: App.Theme.Colors.Lighter40},
+                                    {Slot: "Lighter50", Swatch: App.Theme.Colors.Lighter50},
+                                    {Slot: "Lighter60", Swatch: App.Theme.Colors.Lighter60},
+                                    {Slot: "Lighter70", Swatch: App.Theme.Colors.Lighter70},
+                                    {Slot: "Lighter80", Swatch: App.Theme.Colors.Lighter80},
+                                    {Slot: "PrimaryForeground", Swatch: App.Theme.Colors.PrimaryForeground}
+                                )
+                              LoadingSpinner: =LoadingSpinner.None
+                              TemplatePadding: =0
+                              TemplateSize: =40
+                              Width: =Parent.Width
+                            Children:
+                              - con_ThemeRow_ThemePreview:
+                                  Control: GroupContainer@1.5.0
+                                  Variant: AutoLayout
+                                  Properties:
+                                    DropShadow: =DropShadow.None
+                                    Height: =Parent.TemplateHeight
+                                    LayoutAlignItems: =LayoutAlignItems.Center
+                                    LayoutDirection: =LayoutDirection.Horizontal
+                                    LayoutGap: =12
+                                    Width: =Parent.TemplateWidth
+                                  Children:
+                                    - con_ThemeSwatch_ThemePreview:
+                                        Control: GroupContainer@1.5.0
+                                        Variant: AutoLayout
+                                        Properties:
+                                          BorderColor: =RGBA(200, 200, 200, 1)
+                                          BorderThickness: =1
+                                          DropShadow: =DropShadow.None
+                                          Fill: =ThisItem.Swatch
+                                          FillPortions: =0
+                                          Height: =32
+                                          Width: =140
+                                    - txt_ThemeSlot_ThemePreview:
+                                        Control: ModernText@1.0.0
+                                        Properties:
+                                          AccessibleLabel: =Self.Text
+                                          FillPortions: =1
+                                          Text: =ThisItem.Slot
+                  - con_OldColors_ThemePreview:
+                      Control: GroupContainer@1.5.0
+                      Variant: AutoLayout
+                      Properties:
+                        DropShadow: =DropShadow.None
+                        FillPortions: =0
+                        Height: =Parent.Height
+                        LayoutDirection: =LayoutDirection.Vertical
+                        LayoutGap: =8
+                        Width: =480
+                      Children:
+                        - txt_OldColorsHeader_ThemePreview:
+                            Control: ModernText@1.0.0
+                            Properties:
+                              AccessibleLabel: =Self.Text
+                              FillPortions: =0
+                              FontWeight: =FontWeight.Semibold
+                              Text: ="Hard-coded colors to map (sample rows)"
+                        - gal_OldColors_ThemePreview:
+                            Control: Gallery@2.15.0
+                            Variant: Vertical
+                            Properties:
+                              AccessibleLabel: ="Hard-coded colors"
+                              Height: =280
+                              Items: |-
+                                =Table(
+                                    {Label: "Accent fill 56, 96, 178", Swatch: RGBA(56, 96, 178, 1)},
+                                    {Label: "Border 0, 18, 107", Swatch: RGBA(0, 18, 107, 1)},
+                                    {Label: "Selected row fill 219, 235, 252", Swatch: RGBA(219, 235, 252, 1)},
+                                    {Label: "Page fill 245, 245, 245", Swatch: RGBA(245, 245, 245, 1)},
+                                    {Label: "Secondary text 96, 94, 92", Swatch: RGBA(96, 94, 92, 1)},
+                                    {Label: "Error text 189, 49, 51", Swatch: RGBA(189, 49, 51, 1)}
+                                )
+                              LoadingSpinner: =LoadingSpinner.None
+                              TemplatePadding: =0
+                              TemplateSize: =40
+                              Width: =Parent.Width
+                            Children:
+                              - con_OldRow_ThemePreview:
+                                  Control: GroupContainer@1.5.0
+                                  Variant: AutoLayout
+                                  Properties:
+                                    DropShadow: =DropShadow.None
+                                    Height: =Parent.TemplateHeight
+                                    LayoutAlignItems: =LayoutAlignItems.Center
+                                    LayoutDirection: =LayoutDirection.Horizontal
+                                    LayoutGap: =12
+                                    Width: =Parent.TemplateWidth
+                                  Children:
+                                    - con_OldSwatch_ThemePreview:
+                                        Control: GroupContainer@1.5.0
+                                        Variant: AutoLayout
+                                        Properties:
+                                          BorderColor: =RGBA(200, 200, 200, 1)
+                                          BorderThickness: =1
+                                          DropShadow: =DropShadow.None
+                                          Fill: =ThisItem.Swatch
+                                          FillPortions: =0
+                                          Height: =32
+                                          Width: =100
+                                    - txt_OldLabel_ThemePreview:
+                                        Control: ModernText@1.0.0
+                                        Properties:
+                                          AccessibleLabel: =Self.Text
+                                          FillPortions: =1
+                                          Text: =ThisItem.Label

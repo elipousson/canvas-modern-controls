@@ -16,18 +16,26 @@ end. The docs' YAML examples use `@1.0.0`; the screens use `@1.3.0`.
 | Property | Notes |
 |---|---|
 | `Title`, `Subtitle`, `Description` | Header title; text beside/under it; text below the header |
-| `Image`, `ImageAltText` | Main preview image and its alt text. `Image: =Blank()` for none |
-| `HeaderImage`, `HeaderImageAltText` | Small avatar or icon in the header and its alt text |
+| `Image`, `ImageAccessibleLabel` | Main preview image and its accessible label (alt text). `Image: =Blank()` for none. The docs' older name `ImageAltText` doesn't exist in Studio |
+| `HeaderImage`, `HeaderImageAccessibleLabel` | Small avatar or icon in the header and its accessible label (confirmed in Studio; the docs' `HeaderImageAltText` doesn't exist) |
 | `LayoutDirection` | `=LayoutDirection.Horizontal` / `Vertical`. The docs' property table calls it `Direction`, but their YAML example and the reference screens use `LayoutDirection` |
 | Image placement | The docs' table says `ImagePosition` (before or after the header); their YAML example uses `ImagePlacement: =ImagePlacement.AfterHeader`. Use `describe_control` for the real name |
 | `OnSelect`, `DisplayMode`, `Visible` | Selecting the card runs `OnSelect` |
 | `Fill` | Background. With no explicit text colors, text switches to black or white for contrast |
 | `TitleColor`, `SubtitleColor`, `DescriptionColor` | Explicit colors override the auto contrast |
 | `TitleSize`, `SubtitleSize`, `DescriptionSize` | Font size in points |
-| `Radius`, `DropShadow` | Corner roundness; shadow style |
+| `BorderRadius`, `DropShadow` | Corner roundness (a single number; the card has no `Radius*` properties, confirmed in Studio); shadow style |
 | `X`, `Y`, `Width`, `Height` | |
 
-The card adapts to whichever sections are configured.
+The card adapts to whichever sections are configured, but an **unset** slot is not
+empty: per the Microsoft plugin, a card that sets only `Title` can render a placeholder
+photo plus the literal words "Subtitle" and "Description", and the photo takes most of
+the height so the real value is clipped (unconfirmed here; `compile_canvas` won't flag
+it). Set every slot the card shows, give `Image` a real image or `=Blank()` as the
+screens do, and give the card enough `Height` for the image band plus the text. Don't use
+a card as a short KPI tile; use an AutoLayout `GroupContainer` instead.
+
+`ModernCard` has `OnSelect`; a `GroupContainer` does not (see `layout-pitfalls.md`).
 
 Studio's sample images are named like `SampleCardImageShapes3D` and
 `SampleCardHeaderImageDesigner`.

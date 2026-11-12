@@ -15,6 +15,9 @@ Notes from a v2 app theme project (2026-11-10). Check them against Studio; Studi
 - A downloaded `.msapp`'s `Themes.json` holds the **classic** palette only (PrimaryColor1...3). It can't be used to
   recover modern theme values.
 
+To read the slot values, or to check a theme against hard-coded colors, start from
+`screens/ThemePreview.yml`.
+
 ## Use slots, not RGBA
 
 Prefer `App.Theme.Colors.<slot>` over a hard-coded `RGBA(...)` so a theme change reaches every control:

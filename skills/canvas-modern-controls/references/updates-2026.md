@@ -20,8 +20,8 @@ Badge, Spinner, Progress Bar, Form.
 | `FontSize` | `Size` | the above plus Dropdown |
 | `FontItalic` / `FontStrikethrough` / `FontUnderline` | `Italic` / `Strikethrough` / `Underline` | Text, Link, Info Button, Radio, Text Input, Date Picker, Combo Box, Button, Avatar, Badge, Spinner (Tab List: `Italic` only) |
 | `Weight` | `FontWeight` | Text only |
-| `BorderRadius` | four `Radius*` properties | every control with borders |
-| `ThemeColor` | `Intent` (`BadgeIntent.*`) | Badge. `"Brand"` -> `Highlight`, `"Danger"` -> `Critical`, `"Important"` -> `Attention`, `"Severe"` -> `Urgent`, `"Subtle"` -> `Neutral`, `"Success"` -> `Positive`, `"Warning"` -> `Caution` |
+| `BorderRadius` | four `Radius*` properties | controls with borders, except `ModernCard` (keeps `BorderRadius`, no `Radius*`) |
+| `ThemeColor` | `Intent` (`BadgeIntent.*`) | Badge (`ThemeColor` is not settable on the modern badge; `Color` and `Fill` are). `"Brand"` -> `Highlight`, `"Danger"` -> `Critical`, `"Important"` -> `Attention`, `"Severe"` -> `Urgent`, `"Subtle"` -> `Neutral`, `"Success"` -> `Positive`, `"Warning"` -> `Caution` |
 | `Style` | `IconStyle` | Icon |
 | `DefaultSelectedItems` | `Default` | Dropdown (Combobox keeps `DefaultSelectedItems`) |
 | `Fields` | `ItemDisplayText` | Combo Box |

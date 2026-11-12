@@ -13,7 +13,7 @@ controls"). Use the new control for new work; update existing ones in Studio.
 | `TextInput@0.0.54` | `ModernTextInput@1.1.2` | `Default`, `Placeholder`, `Type: =TextInputType.SingleLine` / `Multiline` / `Password` / `Search`; output is `Text`; `MaxLength`, `Required`, `ValidationState`. `OnChange` fires on blur only; `TriggerOutput` (default `Keypress`; `Delayed` in forms) controls when `.Text` updates. |
 | `NumberInput@2.9.12` | `ModernNumberInput@1.1.2` | `Default`, `Value` (output), `Min`, `Max`, `Step`, `Precision: =DecimalPrecision.'2'`, `HintText`. `TriggerOutput` was removed; `OnChange` fires on blur and step clicks. |
 | `DatePicker@0.0.46` | `ModernDatePicker@1.0.2` | `SelectedDate`, `Format`, `StartDate`, `EndDate`, `Required`, `ValidationState`. |
-| `ComboBox@0.0.51`, `Dropdown` (classic) | `ModernCombobox@1.1.2` (multi or search), `ModernDropdown@1.0.0` (single pick, 8+ options) | Combobox: `SelectMultiple` defaults to `true` (set `=false` for single select), `InputTextPlaceholder`, `ItemDisplayText` (replaces `Fields`), `DelayOutput` (replaces `TriggerOutput`), `DefaultSelectedItems`. Dropdown: `Default` (replaces `DefaultSelectedItems`). `ModernRadio@1.0.0` for 2-7 options. |
+| `ComboBox@0.0.51`, `Dropdown` (classic) | `ModernCombobox@1.1.2` (multi-select, or a long list that needs search), `ModernDropdown@1.0.0` (single pick from a list), `ModernRadio@1.0.0` (a few options that should all be visible). See "Choosing a selection control" below | Combobox: `SelectMultiple` defaults to `true` (set `=false` for single select), `InputTextPlaceholder`, `ItemDisplayText` (replaces `Fields`), `DelayOutput` (replaces `TriggerOutput`), `DefaultSelectedItems`. Dropdown: `Default` (replaces `DefaultSelectedItems`). |
 | Classic Checkbox / Toggle / Slider / Rating | `ModernCheckbox`, `ModernToggle`, `ModernSlider@1.0.0`, `ModernRating` | `Checked`, `OnCheck` / `OnUncheck`, `Label`. Slider: `Default` sets the start, `Value` is output. |
 | `Attachments@2.3.0` (classic) | `ModernAttachments@1.3.0` | Preview. Stages files; `Items`, `MaxAttachments`, `MaxAttachmentSize` (MB), `AcceptedFileTypes`, `Attachments` / `AttachmentsCount` / `IsUploading` outputs, `OnAddFile` (once per file), `OnRemoveFile`, `OnError`. Works outside a form; save with `Patch` or `SubmitForm`. See `attachments.md`. |
 | `Progress@1.1.34` | `ModernProgressBar@1.0.0` | Inputs: `Value` (default 50), `Max` (default 100), `Indeterminate`, `ProgressColor: =ProgressColor.Brand` / `Success` / `Warning` / `Error`, `Thickness: =ProgressThickness.Medium` / `Large`, `Shape: =ProgressShape.Rounded` / `Square`, `Tooltip`. No `ValidationState`, no `OnChange`, no label or percent text (add a `ModernText` or `ModernBadge`). **Don't read `.Max` or `.Value` from other controls** (one app broke when it did): repeat the formula or compute from data. |
@@ -35,7 +35,8 @@ See "Updates since February 2026" below for the full tables.
 - Use the new names: `Color` (not `FontColor`), `Size` (not `FontSize`),
   `Italic` / `Underline` / `Strikethrough` (not `FontItalic` etc.),
   `RadiusTopLeft` / `RadiusTopRight` / `RadiusBottomLeft` / `RadiusBottomRight`
-  (not `BorderRadius`).
+  (not `BorderRadius`, except on `ModernCard`, which keeps a single `BorderRadius`
+  and has no `Radius*`).
 - Use typed enums, not strings: `=ButtonAppearance.Primary`, not
   `="Primary"`; `=IconStyle.Filled`, not `="Filled"`;
   `=LabelPosition.After`; `=ValidationState.Error`;
@@ -55,3 +56,28 @@ See "Updates since February 2026" below for the full tables.
 ### Components have no context variables
 
 Inside a component (`ComponentDefinitions`), `UpdateContext` and `loc*` variables are not recognized (Studio: "Name isn't valid. 'locSelectedKey' isn't recognized"). Use `Set()` with a global `var*` name, as `cmp_Fluent2Nav` does, or an input/output property.
+
+### Dropdown and combobox formulas
+
+- `ItemDisplayText` and `ItemKey` are evaluated once per row with `ThisItem` in scope. Give
+  an expression (`ItemDisplayText: =ThisItem.Value`), not a quoted column name
+  (`="Value"`), which makes every option show that text or render blank. Omit it when
+  `Items` is a single-column table.
+- `Default` can't read `Self.Items`. Give it a value or record compatible with `Items`, or
+  derive it from the same expression, e.g. `Default: =First(colStatus)`.
+
+### Choosing a selection control
+
+Pick by how the user needs to choose, not by a fixed option count:
+
+- **Radio** (or visible choice buttons): a short, fixed set where seeing every option helps
+  the decision. Stop when the options no longer fit without crowding the layout; there is
+  no tested cutoff, and a handful is usually the limit.
+- **Dropdown**: a single pick from a set too long to show, with no need to type to find it.
+- **Combobox**: only for a long list that benefits from search, for multi-select, or when
+  free-form entry is required. Don't use it for a short fixed set just because it is a
+  modern control; `SelectMultiple` also defaults to `true`.
+- Give a required field a valid initial selection when the business rule allows one.
+- A filled `Items` table is not enough: confirm the control commits a selection when the
+  user clicks or taps an option, and test a filter with two matching rows and one
+  non-matching row.

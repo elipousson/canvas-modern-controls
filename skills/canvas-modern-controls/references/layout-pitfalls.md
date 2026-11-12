@@ -125,6 +125,13 @@ visible section in it, and let it scroll:
 - `TemplateSize` can be set but not read back; read `Self.TemplateHeight` or
   `Self.TemplateWidth` (from the third-party skill; unconfirmed).
 
+## Clickable areas
+
+`GroupContainer` has no `OnSelect`, so a container-built card can't be clicked. For a
+clickable tile use `ModernCard`. Otherwise overlay a `ModernButton` at the same position
+and size with `Appearance: =ButtonAppearance.Transparent` (give it an `AccessibleLabel`
+that includes the row, as in `accessibility.md`). Don't make `ModernText` clickable.
+
 ## Text and badges
 
 - **Set text `Color` wherever you set a container `Fill`.** Text doesn't

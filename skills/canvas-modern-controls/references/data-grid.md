@@ -44,6 +44,16 @@ Reset the grid and its selection with `Reset(DataGrid1)`.
 `Searchable`, `SelectMultiple` and `ShowSelector` default to `false` and
 `Sortable` to `true`; set each explicitly when the screen depends on it.
 
+Two traps (from the Microsoft plugin's guide; not confirmed here):
+
+- **Don't add a second search box.** `Searchable` draws the grid's own search input. If the
+  screen already has a search field or filter bar, leave `Searchable` off and filter in
+  `Items`, as `ListPage.yml` does.
+- **No fields, no columns.** A grid whose columns can't be configured (for example one
+  bound to a local collection with no `ModernDataGridColumn` children) can compile and
+  still show "There are no fields in this data table." In that case use a header row
+  plus a `Gallery` row shell and sort in the gallery's `Items` formula.
+
 ## Pagination and large data (docs, confirmed by the 2026-10 video)
 
 Properties (set with `Items`, `Searchable`, `Sortable`):

@@ -67,7 +67,7 @@ Orientation (docs): `Parent.Orientation = Layout.Vertical` on a screen.
     set in the formula bar.
   - The classic Data table, Charts and Add picture controls aren't supported
     in layout containers (the modern grid is used inside them in
-    `ListPage.yml`).
+    `ListPage.yml`). See `charts.md`.
 
 ## Card grids (`Variant: GridLayout`)
 

@@ -5,6 +5,27 @@ canvas app YAML on current **modern controls** (`ModernText`, `ModernButton`,
 `GroupContainer`, ...) and away from classic controls and pre-2026 control versions.
 It ships a checker script that flags what the skill's rules cover, with line numbers.
 
+## What it's for
+
+Microsoft's `canvas-apps` plugin builds and edits apps through a live Studio session
+(Canvas Authoring MCP). This skill doesn't need a session, so it covers the work around
+that:
+
+- **Review and fix YAML offline**: from git, a pull request, or a pasted snippet.
+- **Audit an existing app** for classic controls and older control versions. It separates
+  classic controls from older versions of modern ones and from controls that only look
+  old (`Header`, `Table`, `Toolbar`, `Gallery`).
+- **Migrate classic controls to modern ones**, with property renames and behavior changes.
+- **Lint repeatably**: the checker gives the same result every run, so it fits CI or a
+  pre-commit hook.
+- **Fix Studio paste errors** (PA1001, PA2108, PA2231) before pasting, and pre-check
+  Studio's Accessibility checker.
+- **Second-pass the plugin's output**: build with the plugin, then run the checker over
+  the result.
+
+When a Studio session is connected, `describe_control` is the authority on control
+versions and properties; the tables here are the offline fallback.
+
 ```
 skills/canvas-modern-controls/
   SKILL.md              rules, control picker, sample screen (loaded when triggered)
@@ -39,9 +60,6 @@ Exit 0 clean, 1 problems, 2 usage or I/O error (including no files found). It ch
 YAML syntax, classic controls, renamed properties, Studio-rejected properties, component
 rules, accessibility and lint warnings. It cannot see Power Fx type errors; Studio or
 `compile_canvas` remains the final check.
-
-The checker uses PyYAML rather than [yaml12](https://posit-dev.github.io/py-yaml12/)
-because it needs line numbers from the node tree (`yaml.compose`), which yaml12 does not expose.
 
 ## Credits and sources
 
