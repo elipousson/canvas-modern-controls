@@ -17,8 +17,8 @@ has to recalculate it.
 Do this instead:
 
 - Put the rule for `Max` in a UDF in `App Formulas.fx` and call it from the bar
-  and from every control that needs it. The Edit Project Screen uses
-  `fxProgressMax(ProjectType: Text)` (14 for programs, 12 for projects).
+  and from every control that needs it. For example,
+  `fxProgressMax(ItemType: Text)` returns a different `Max` per item type.
 - A named formula can't hold a `Value` that reads screen controls, so keep that
   on the bar and read `prg_Name.Value`.
 
@@ -58,7 +58,7 @@ Do this instead:
     Control: ModernProgressBar@1.0.0
     Properties:
       Value: =CountRows(Filter(Checks, Done))
-      Max: =fxProgressMax(ProjectType)
+      Max: =fxProgressMax(ItemType)
       Indeterminate: =false
       ProgressColor: =ProgressColor.Brand
       Thickness: =ProgressThickness.Large

@@ -16,6 +16,28 @@ skill allows (or accepts what it forbids), tell the user and fix the reference.
 - Formulas in YAML: [yaml-formula-grammar](https://github.com/microsoft/Power-Fx/blob/main/docs/yaml-formula-grammar.md); more in the [Power Fx docs](https://github.com/microsoft/Power-Fx/tree/main/docs) (`expression-grammar.md`, `operators.md`, `data-types.md`, `variables.md`)
 - Control property tables were summarized from Microsoft Learn (modern controls, checked 2026-11).
 
+## Target device
+
+Decide this once, before applying layout advice. Most of the skill (control
+choice, YAML errors, naming, theming, formulas, icons, the checker) does not
+depend on it; layout, sizing and touch advice does.
+
+1. Infer it from the app: the Display settings (Tablet or Phone layout), whether
+   screens use fixed widths or `App.Width` / `Parent.Size` breakpoints, and what
+   existing screens already do. In an existing app, keep that choice.
+2. If it can't be inferred and the request depends on it (a new app, a new
+   screen, or a responsive question), ask one question: desktop only, tablet,
+   phone, or mixed?
+3. If it still isn't known, treat it as mixed and responsive, and say so.
+
+| Target | Apply | Skip |
+|---|---|---|
+| Desktop only | `layout-pitfalls.md` (all but "Phone and tablet only"), wrapping and scrolling parts of `responsive-layout.md` | 44 px touch targets, phone rows, mobile sizing notes |
+| Tablet, phone or mixed | Everything, including `responsive-layout.md` and "Phone and tablet only" in `layout-pitfalls.md` | Nothing |
+
+Accessibility (`accessibility.md`), including a visible label on every required
+input, applies to every device.
+
 ## YAML rules that fail on paste
 
 - A formula is a string starting with `=`. Any formula containing `: ` or ` #`

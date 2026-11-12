@@ -1,5 +1,8 @@
 # Responsive layout, including responsive galleries
 
+**Applies to:** tablet, phone and mixed-device apps. For a fixed-width desktop app, use only the sections on
+wrapping and scrolling content (see "Target device" in `SKILL.md`).
+
 Sources: Microsoft Learn, "Create responsive layouts in canvas apps"
 (`create-responsive-layout`, updated 2026-10-14) and "Building responsive
 canvas apps" (`build-responsive-apps`), both checked 2026-10-30; the layouts

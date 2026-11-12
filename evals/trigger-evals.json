@@ -8,7 +8,7 @@
     "should_trigger": true
   },
   {
-    "query": "Studio's accessibility checker is flagging 'Missing accessible label' and 'Focus isn't showing' on the Review Projects screen, can you clean those up",
+    "query": "Studio's accessibility checker is flagging 'Missing accessible label' and 'Focus isn't showing' on the Orders screen, can you clean those up",
     "should_trigger": true
   },
   {
@@ -16,15 +16,15 @@
     "should_trigger": true
   },
   {
-    "query": "fix the gallery on the Submit Agency screen, it still has the old Label and Rectangle controls Studio added",
+    "query": "fix the gallery on the Customer List screen, it still has the old Label and Rectangle controls Studio added",
     "should_trigger": true
   },
   {
-    "query": "I want to resume work on the v2 prototype. Please review the proposal and TODO, then update the navigation sidebar component yaml",
+    "query": "I want to resume work on my app redesign. Please review the proposal and TODO, then update the navigation sidebar component yaml",
     "should_trigger": true
   },
   {
-    "query": "the progress bar on Edit Project stopped working after I clicked Update on it, something about Max",
+    "query": "the progress bar on the Edit Order screen stopped working after I clicked Update on it, something about Max",
     "should_trigger": true
   },
   {
@@ -32,7 +32,7 @@
     "should_trigger": true
   },
   {
-    "query": "can you make this canvas app screen responsive? it's in 'Home Screen.pa.yaml' and the cards overflow on phones",
+    "query": "can you make this canvas app screen responsive? it's in 'Dashboard Screen.pa.yaml' and the cards overflow on phones",
     "should_trigger": true
   },
   {
@@ -48,7 +48,7 @@
     "should_trigger": true
   },
   {
-    "query": "Add a SharePoint list called Project Files to the app and a flow to upload documents",
+    "query": "Add a SharePoint list called Order Files to the app and a flow to upload documents",
     "should_trigger": false
   },
   {
@@ -68,7 +68,7 @@
     "should_trigger": false
   },
   {
-    "query": "Create an R function that reads the Workday EIB workbook and validates the sheet names",
+    "query": "Create an R function that reads the payroll import workbook and validates the sheet names",
     "should_trigger": false
   },
   {

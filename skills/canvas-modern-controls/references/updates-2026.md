@@ -5,7 +5,7 @@ Microsoft released updated versions of most modern controls starting February
 page dated 2026-09-24; each control page has a "Recent updates" section).
 Studio shows an **Update** button on a control with a newer version, with a
 **Learn more** link. **Updating can break formulas** that use renamed or removed
-properties (the Edit Project Screen progress bar is an example): read the
+properties (a progress bar whose `Max` other controls read is an example): read the
 control's update notes, fix the formulas, then update, then test.
 
 Updated: Text, Number Input, Date Picker, Text Input, Tab List, Combo Box, Radio,
@@ -67,7 +67,7 @@ Text. `FontWeight.Medium` no longer exists (maps to `Normal`).
 | Text, Button, Badge, Avatar, Icon | `OnSelect` on a Text/Badge/Avatar/Icon makes it keyboard-accessible (Enter/Space). Set `AccessibleLabel` when it has no visible text. |
 | Link | Unsafe URL schemes (e.g. `javascript:`) are blocked. |
 | Progress Bar | Display-only; no label or percent text. |
-| Mobile layout | New controls get larger sizes (about 24 pt fonts). Not a concern for this desktop app. |
+| Mobile layout | New controls get larger sizes (about 24 pt fonts). Only matters when the target device includes phones (see "Target device" in `SKILL.md`). |
 
 If you need per-keystroke behavior, read the output property (`TextInput1.Text`)
 instead of using `OnChange`.

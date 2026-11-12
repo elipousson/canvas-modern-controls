@@ -42,7 +42,7 @@ defaults, so a clean run does not mean a clean Studio checker.
 - Tab/reading order follows the control order in the tree (top to bottom,
   containers as groups), so keep the YAML order equal to the visual order.
 
-## Rules of thumb for this app
+## Rules of thumb
 
 1. Every input, combo box, date picker, toggle, checkbox, rating, information
    button, tab list and toolbar gets an `AccessibleLabel`. For labelled input
@@ -50,8 +50,8 @@ defaults, so a clean run does not mean a clean Studio checker.
    `AccessibleLabel` (`=Parent.Label` style input property), not a constant.
 2. Icon-only `ModernButton` / `ModernInformationButton`: label states the
    action ("Close review feedback panel"), not the icon name.
-3. Buttons and text with their own `Text` are still counted by Studio (192
-   errors remained after every input and icon button was labelled, 2026-11-10).
+3. Buttons and text with their own `Text` are still counted by Studio (in
+   one app, 192 errors remained after every input and icon button was labelled).
    Use `AccessibleLabel: =Self.Text`, or a more specific label where the text
    is ambiguous (several "Edit" buttons: `="Edit " & ThisItem.Name`).
 4. Never make text clickable: `ModernText` with `OnSelect` is not keyboard
@@ -76,7 +76,7 @@ defaults, so a clean run does not mean a clean Studio checker.
     and Microsoft's own guidance reserve tab stops for things a user can
     operate, and a `Tooltip` isn't reachable by keyboard anyway. Put the
     information on the control the user does reach: the input's
-    `AccessibleLabel` says ", read only" (see `cmp_LabelledTextInput`), and
+    `AccessibleLabel` says ", read only" (a labelled-input component can do this for every field), and
     the icon stays hidden from screen readers (no `AccessibleLabel`). Studio's
     checker may still list such an image as Missing tab stop; that's a
     suggestion you can ignore ("consider the suggestions in context").

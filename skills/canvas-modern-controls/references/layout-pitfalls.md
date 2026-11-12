@@ -3,12 +3,14 @@
 Adapted from the Microsoft `canvas-apps` plugin 3.1.1
 (`references/LayoutGuide.md` and `GridLayoutGuide.md`, MIT,
 github.com/microsoft/power-platform-skills), checked 2026-11-05. **Not yet
-confirmed in Studio for this app**: the rules come from a generator's
+confirmed in Studio**: the rules come from a generator's
 guidance and its quoted Studio errors. Where a rule conflicts with what
-Studio does, Studio wins; update this file. Phone-first rules in the source
-(44 px touch targets, a visible label on every input) are left out because
-this app is desktop. For breakpoints and responsive galleries see
-`responsive-layout.md`.
+Studio does, Studio wins; update this file. The sections below apply to every
+target device unless marked otherwise. Rules that only matter on touch devices
+are collected under "Phone and tablet only" at the end (see "Target device" in
+`SKILL.md`). A visible label on every required input is an accessibility rule,
+not a phone rule, and applies everywhere (see `accessibility.md`). For
+breakpoints and responsive galleries see `responsive-layout.md`.
 
 These problems compile cleanly and show up only as clipped, overlapping or
 unreachable content, so check them by reading the YAML.
@@ -27,11 +29,19 @@ unreachable content, so check them by reading the YAML.
   horizontally while its `Text` is complete. Use
   `LayoutAlignItems: =LayoutAlignItems.Stretch` on the container, or
   `AlignInContainer: =AlignInContainer.Stretch` on the child.
-- **Layout properties are not names in formulas.** A bare `LayoutGap`,
+- **Bare layout properties are not names in formulas.** A bare `LayoutGap`,
   `PaddingTop`, `PaddingBottom`, `PaddingLeft` or `PaddingRight` in a
   `Height`, `Width`, `X` or `Y` formula fails with `Name isn't recognized:
   'LayoutGap'`, and there is no `Self.LayoutGap`. Write the literal number the
   container sets (this applies to the `GridLayout` `Height` formula too).
+  **Qualified padding is fine:** `Parent.PaddingLeft`, `Parent.PaddingRight`,
+  `Self.PaddingTop` and `Self.PaddingBottom` compile in Studio (for example
+  `Width: =Parent.Width - (Parent.PaddingLeft + Parent.PaddingRight)` and a
+  panel `Height` that sums `Self.PaddingTop` and `Self.PaddingBottom`;
+  confirmed with `compile_canvas` on 2026-11-12). Only
+  the unqualified names and `Self.LayoutGap` are rejected. Prefer the
+  qualified form over repeating a literal that can drift from the container's
+  padding.
 - **Don't read descendant `.Height` values in a parent `Height` when those
   descendants size from the parent** (circular). Compute from constants or
   collection counts. `AutoHeight` on a child doesn't grow a fixed-height
@@ -62,8 +72,7 @@ visible section in it, and let it scroll:
 - A header or panel placed beside the root rather than inside it is outside
   the AutoLayout and can overlap the rest.
 - Avoid nested scrollbars. In a full-width scroll container that holds a
-  narrower, centered content column (Edit Project, Edit Cost Estimate, Submit
-  Agency), the **full-width container** owns the scrollbar and the column has
+  narrower, centered content column (a form or detail page), the **full-width container** owns the scrollbar and the column has
   none: no `LayoutOverflowY` on the column, `FillPortions: =0`, an explicit
   `Height` (sum of its visible children plus `Self.PaddingTop` and
   `Self.PaddingBottom`; without it a `FillPortions: =0` column collapses),
@@ -147,3 +156,19 @@ that includes the row, as in `accessibility.md`). Don't make `ModernText` clicka
   boxes and avatars.
 - Clear `DropShadow` (`=DropShadow.None`) on containers unless the design wants
   a shadow (from the third-party skill; the reference screens do this).
+
+## Phone and tablet only
+
+Skip this section for a fixed desktop app. Source: the `canvas-apps` plugin's
+`TouchTarget44` and `HorizontalReflow` policies (not confirmed in Studio).
+
+- **Touch targets are at least 44 px** in each interactive dimension: buttons,
+  icon-only buttons, combo boxes, tappable badges and rows. Set `Height: =44`
+  explicitly; modern controls default to about 32 px.
+- **Rows must reflow at phone width.** Check the narrow branch of every
+  horizontal row: minimum widths plus gaps and padding must fit, or the row must
+  wrap, stack or scroll. Keep a record's identity, status and required action
+  visible in a phone row (`responsive-layout.md`).
+- **Content width, not window width.** With a sidebar, compute breakpoints from
+  the content container's `Width` (for example `con_Content.Width`), not `App.Width`, or the wide branch stays active
+  while the content is already narrow.

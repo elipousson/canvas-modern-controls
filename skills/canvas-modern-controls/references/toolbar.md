@@ -21,7 +21,7 @@ Put the item table in a named formula (`App Formulas.fx`) when more than one scr
   from `Self.Selected`.
 - These item columns are **strings**, not enums, unlike `ModernButton`.
 - Handle clicks with `Switch(Self.Selected.ItemKey, "new", ..., "edit", ...)`.
-- Properties used in this app: `Items`, `OnSelect`, `DisplayMode`, `Height`,
+- Properties typically used: `Items`, `OnSelect`, `DisplayMode`, `Height`,
   `Padding: ='Toolbar.Padding'.Small`, plus container layout properties.
 - It only holds buttons. Toggles, comboboxes, and anything needing per-button
   state beyond `ItemDisabled` / `ItemAppearance` stay as separate controls.
