@@ -6,7 +6,9 @@ Usage:
     python3 -I extract_msapp.py SOURCE --out DIR [--app NAME] [--split-formulas]
                                 [--split PROPERTY=FILE ...] [--flows]
                                 [--no-catalog] [--no-studio-files]
-                                [--summary PATH | --no-summary] [--force]
+                                [--summary PATH | --no-summary]
+                                [--apply [--yes] [--include-format]] [--diff]
+                                [--all-changes] [--force]
 
 SOURCE is a solution .zip (Solutions > Export) or an app's .msapp (File > Save
 as > This computer, or the CanvasApps/ folder of an unpacked solution). An
@@ -16,17 +18,28 @@ as > This computer, or the CanvasApps/ folder of an unpacked solution). An
 --app picks one app from a solution with several (logical name, display name,
 or part of the logical name). A solution with one app needs no --app.
 
---out writes into DIR, which must be new or empty unless --force (overwrite
-the files the export has; every other file is left alone):
+--out DIR that is new or empty gets everything below. A DIR that already has
+files is synced instead: each screen, component and .fx file is compared with
+the export's (export_sync.py) and a dry run is printed; --apply writes the new
+and changed files, asking for each (--yes: don't ask; --include-format: also
+the files that differ only in formatting), and stops when DIR has uncommitted
+git changes. --force writes every file without asking, even over uncommitted
+changes. Nothing is deleted, a screen goes to the file that already defines it,
+and comment lines at the top of a file are kept. Settings come from
+DIR/export-settings.yaml (see export_sync.py).
 
   *.pa.yaml, Components/   the app's Src/ files: App.pa.yaml, one file per
-                           screen, one per component. Line endings become LF
-                           and a byte order mark is dropped; nothing else
-                           changes. Studio's editor state is left out.
+                           screen, one per component. Line endings become LF,
+                           a byte order mark and Studio's warning comment are
+                           dropped; nothing else changes. Studio's editor
+                           state and its empty Screen1 and Component1 are left
+                           out.
+  export-settings.yaml     on the first extraction: the app and --split
+                           options used, so a later run needs neither.
   References/, Properties.json, Header.json
                            Studio's own files, copied unchanged, one file
                            each as Studio keeps them (--no-studio-files: skip).
-  data-catalog.json        what formulas can name, digested from
+  export-catalog.json      what formulas can name, digested from
                            References/DataSources.json (--no-catalog: skip):
                            each table with its columns (the name formulas use,
                            internal name, type, read-only), Dataverse choices,
@@ -63,7 +76,8 @@ repeat it for several. Split properties are removed from App.pa.yaml so the
 formula lives in one place. The checker does not read .fx files, so leave the
 split off when the goal is only an audit. Splitting needs PyYAML.
 
-Exit status: 0 done, 2 usage or I/O error.
+Exit status: 0 done (a dry run too), 1 uncommitted changes stopped --apply,
+2 usage or I/O error.
 
 Also importable: list_apps(), read_src() and safe_relpath() are used by
 check_canvas_yaml.py to check an export without writing it anywhere;
@@ -344,7 +358,7 @@ ENV_VAR_TYPES = {
     "100000000": "String", "100000001": "Number", "100000002": "Boolean",
     "100000003": "JSON", "100000004": "Data source", "100000005": "Secret",
 }
-CATALOG_FILE = "data-catalog.json"
+CATALOG_FILE = "export-catalog.json"
 SUMMARY_FILE = "export-summary.md"
 FLOWS_DIR = "flows"
 REFERENCES_DIR = "References"
@@ -1053,47 +1067,6 @@ def split_app_properties(app_yaml: str, wanted: dict[str, str]) -> tuple[str, di
     return new, files, kept
 
 
-# --- writing ------------------------------------------------------------------
-def write_app(src: dict[str, str], out: Path, force: bool = False,
-              split: dict[str, str] | None = None,
-              extra: dict[str, str | bytes] | None = None) -> tuple[list[Path], list[str]]:
-    """Write `src` (from read_src) and `extra` (from reference_files) into `out`.
-
-    Returns the files written and the App properties not split.
-    """
-    if out.exists() and not out.is_dir():
-        raise ExtractError(f"{out} exists and is not a folder")
-    if out.is_dir() and any(out.iterdir()) and not force:
-        raise ExtractError(f"{out} is not empty; choose a new folder, or pass --force to overwrite the files the export has")
-
-    files: dict[str, str | bytes] = dict(src)
-    kept: list[str] = []
-    if split and "App.pa.yaml" in files:
-        files["App.pa.yaml"], fx, kept = split_app_properties(files["App.pa.yaml"], split)
-        for name in fx:
-            if PurePosixPath(name).name != name or name in ("", ".", ".."):
-                raise ExtractError(f"--split file name {name!r} must be a plain file name")
-        files.update(fx)
-    for rel in extra or {}:
-        if rel in files:
-            raise ExtractError(f"{rel} would overwrite a file of the app's source")
-    files.update(extra or {})
-
-    root = out.resolve()
-    written = []
-    for rel, text in files.items():
-        dest = (root / rel).resolve()
-        if root != dest and root not in dest.parents:  # belt and braces; safe_relpath already checked
-            raise ExtractError(f"refusing to write outside {out}: {rel}")
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        if isinstance(text, bytes):
-            dest.write_bytes(text)  # References/ files are copied unchanged
-        else:
-            dest.write_text(text, encoding="utf-8", newline="\n")
-        written.append(dest)
-    return written, kept
-
-
 # --- command line -------------------------------------------------------------
 def parse_split(values: list[str], formulas: bool) -> dict[str, str]:
     split = {"Formulas": DEFAULT_FORMULAS_FILE} if formulas else {}
@@ -1106,10 +1079,12 @@ def parse_split(values: list[str], formulas: bool) -> dict[str, str]:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    ap = argparse.ArgumentParser(description="Extract a canvas app's Src/*.pa.yaml from a solution .zip or .msapp.")
+    ap = argparse.ArgumentParser(
+        description="Extract a canvas app's Src/*.pa.yaml from a solution .zip or .msapp, or sync a folder from it.")
     ap.add_argument("source", metavar="SOURCE", help="solution .zip or app .msapp")
     ap.add_argument("--list", action="store_true", help="list the apps in SOURCE and stop")
-    ap.add_argument("--out", metavar="DIR", help="folder to write the app's source into (new or empty)")
+    ap.add_argument("--out", metavar="DIR",
+                    help="folder to write the app's source into; one that has files is compared, not overwritten")
     ap.add_argument("--app", metavar="NAME", help="app to extract from a solution with several")
     ap.add_argument("--split-formulas", action="store_true", help=f'move App Formulas into "{DEFAULT_FORMULAS_FILE}"')
     ap.add_argument("--split", action="append", default=[], metavar="PROPERTY=FILE",
@@ -1124,13 +1099,114 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     group.add_argument("--summary", metavar="PATH",
                        help=f"write the summary here (a .md file or an existing folder) instead of DIR/{SUMMARY_FILE}")
     group.add_argument("--no-summary", action="store_true", help=f"don't write {SUMMARY_FILE}")
+    sync = ap.add_argument_group("syncing a folder that already has the app")
+    sync.add_argument("--apply", action="store_true",
+                      help="write the new and changed files, asking for each (y, n, a = all the rest, q = stop)")
+    sync.add_argument("--yes", action="store_true", help="with --apply, don't ask")
+    sync.add_argument("--include-format", action="store_true",
+                      help="with --apply, also offer the files that differ only in formatting")
+    sync.add_argument("--diff", action="store_true", help="print the line diff of each new or changed file")
+    sync.add_argument("--all-changes", action="store_true", help="list every changed property, not the first 20 a file")
     ap.add_argument("--force", action="store_true",
-                    help="write into a non-empty folder, overwriting the export's files (and an existing --summary file)")
+                    help="write every file the export has without asking, even over uncommitted changes "
+                         "(and replace an existing --summary file)")
     return ap.parse_args(argv)
+
+
+def _sync_module():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("export_sync.py")
+    if "export_sync" in sys.modules:
+        return sys.modules["export_sync"]
+    spec = importlib.util.spec_from_file_location("export_sync", path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["export_sync"] = module  # dataclasses look their module up here
+    spec.loader.exec_module(module)
+    return module
+
+
+def _templates_module():
+    import importlib.util
+    path = Path(__file__).resolve().with_name("app_templates.py")
+    spec = importlib.util.spec_from_file_location("app_templates", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def build_proposed(src: dict[str, str], split: dict[str, str], settings: dict, index: dict[str, str],
+                   sync) -> tuple[dict[str, str], list[str], dict[str, str]]:
+    """The app's files as they would be written: ({file: text}, App properties kept, {name: file})."""
+    proposed: dict[str, str] = {}
+    kept: list[str] = []
+    names: dict[str, str] = {}
+    ignore = set(settings.get("ignore") or [])
+    file_names = settings.get("file_names") or {}
+    for entry, text in src.items():
+        text = sync.strip_studio_header(text)
+        if entry == "App.pa.yaml":
+            if split:
+                text, fx, kept = split_app_properties(text, split)
+                for name, body in fx.items():
+                    if PurePosixPath(name).name != name or name in ("", ".", ".."):
+                        raise ExtractError(f"split file name {name!r} must be a plain file name")
+                    proposed[name] = body
+            proposed[entry] = text
+            continue
+        _, defined = sync.defined_names(text)
+        if not defined:
+            proposed[entry] = text
+            continue
+        name = defined[0]
+        if name in ignore or sync.is_placeholder(name, text):
+            continue
+        rel = sync.choose_file(name, entry, index, file_names)
+        if rel in proposed:
+            raise ExtractError(f"{name} and another screen or component would both be written to {rel}")
+        proposed[rel] = text
+        names[name] = rel
+    return proposed, kept, names
+
+
+def uncommitted(paths: list[Path]) -> list[str]:
+    """`git status --porcelain` lines for these paths; [] outside a git repository."""
+    import subprocess
+    out = []
+    for path in paths:
+        if not path.exists():
+            continue
+        cwd = path if path.is_dir() else path.parent
+        try:
+            res = subprocess.run(["git", "status", "--porcelain", "--", "."], cwd=cwd,
+                                 capture_output=True, text=True, timeout=60)
+        except (OSError, subprocess.SubprocessError):
+            return []
+        if res.returncode != 0:
+            return []
+        out += [ln for ln in res.stdout.splitlines() if ln.strip()]
+    return out
+
+
+def _ask(question: str) -> str:
+    while True:
+        try:
+            answer = input(f"{question} [y/n/a/q] ").strip().lower()[:1]
+        except EOFError:
+            return "q"
+        if answer in ("y", "n", "a", "q"):
+            return answer
+
+
+def _is_own_summary(path: Path) -> bool:
+    try:
+        return "Written by `extract_msapp.py`" in path.read_text(encoding="utf-8")[:500]
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
+    sync = _sync_module()
     try:
         with Export(args.source) as export:
             apps = list_apps(export)
@@ -1141,38 +1217,182 @@ def main(argv: list[str]) -> int:
             if not args.out:
                 print("--out DIR is required (or use --list)", file=sys.stderr)
                 return 2
-            split = parse_split(args.split, args.split_formulas)
-            app = select_app(apps, args.app)
-            src = read_src(export, app)
-            extra, warnings = reference_files(export, app, catalog=not args.no_catalog, flows=args.flows,
-                                              studio_files=not args.no_studio_files, src=src)
             out = Path(args.out).expanduser()
+            if out.exists() and not out.is_dir():
+                raise ExtractError(f"{out} exists and is not a folder")
+            fresh = not out.is_dir() or not any(out.iterdir())
+            settings = sync.read_settings(out) if not fresh else {}
+            split = {**(settings.get("split") or {}), **parse_split(args.split, args.split_formulas)}
+            flows_dir = FLOWS_DIR if args.flows else settings.get("flows")
+            if flows_dir is not None and not (args.flows or sync.safe_rel(flows_dir) or flows_dir.startswith("../")):
+                raise ExtractError(f"flows: {flows_dir!r} must be a path relative to {out}")
+            app = select_app(apps, args.app or settings.get("app"))
+            src = read_src(export, app)
+            extra, warnings = reference_files(export, app, catalog=not args.no_catalog, flows=flows_dir is not None,
+                                              studio_files=not args.no_studio_files, src=src)
+            index = sync.index_folder(out) if not fresh else {}
+            proposed, kept, names = build_proposed(src, split, settings, index, sync)
+            for rel in extra:
+                if rel in proposed:
+                    raise ExtractError(f"{rel} would overwrite a file of the app's source")
             summary = None
             if not args.no_summary:
-                summary = summary_path(out, args.summary, force=args.force,
-                                       taken=[*src, *extra, *split.values()])
-            written, kept = write_app(src, out, force=args.force, split=split, extra=extra)
+                summary = summary_path(out, args.summary, force=True, taken=[*proposed, *extra])
+                if summary.exists() and not args.force and not _is_own_summary(summary) and \
+                        summary.parent.resolve() != out.resolve():
+                    raise ExtractError(f"{summary} exists; choose another --summary path, or pass --force to replace it")
+
+            def dest(rel: str) -> Path:
+                if flows_dir is not None and rel.startswith(FLOWS_DIR + "/"):
+                    return (out / flows_dir / rel[len(FLOWS_DIR) + 1:]).resolve()
+                return (out / rel).resolve()
+
+            generated = {rel: body for rel, body in extra.items()}
+            if fresh:
+                settings_text = sync.starter_settings(app.name, app.display_name, split, flows_dir is not None)
+                plan = [sync.PlanItem(rel, "new", text) for rel, text in proposed.items()]
+                chosen = list(proposed)
+                generated[sync.SETTINGS_FILE] = settings_text
+            else:
+                templates_json = extra.get(f"{REFERENCES_DIR}/Templates.json")
+                tdefaults = {}
+                if templates_json is not None:
+                    at = _templates_module()
+                    raw = templates_json.decode("utf-8-sig") if isinstance(templates_json, bytes) else templates_json
+                    try:
+                        tdefaults = sync.template_defaults(at.read_templates(raw))
+                    except (ValueError, KeyError, AttributeError, TypeError):
+                        tdefaults = {}  # the checker reports a damaged Templates.json
+                defaults = sync.merge_defaults(sync.STUDIO_DEFAULTS, tdefaults, settings.get("studio_defaults"))
+                local_names = {n: f for n, f in index.items()
+                               if n not in set(settings.get("ignore") or []) and not sync.STUDIO_PLACEHOLDERS.match(n)}
+                plan = sync.plan_sync(proposed, out, defaults=defaults, fx_files=set(split.values()),
+                                      index=index, local_names=local_names)
+                chosen = None
+            changed_generated = []
+            for rel, body in generated.items():
+                path = dest(rel)
+                data = body.encode("utf-8") if isinstance(body, str) else body
+                if not path.is_file() or path.read_bytes() != data:
+                    changed_generated.append(rel)
+
+            print(f"{app.display_name} ({app.name}) -> {out}")
+            if fresh:
+                print(f"  new folder: {len(proposed)} source file(s), {len(changed_generated)} other file(s)")
+            else:
+                _print_plan(plan, sync, out, limit=None if args.all_changes else 20, show_diff=args.diff)
+                if changed_generated:
+                    print(f"  generated, written with the app's files: {', '.join(sorted(_group(changed_generated)))}")
+            if split and kept:
+                print(f"  App properties left in App.pa.yaml: {', '.join(kept)}")
+
+            if not fresh:
+                offered = [i for i in plan if i.status in ("changed", "new")
+                           or (i.status == "format" and (args.include_format or args.force))]
+                if not (args.apply or args.force):
+                    print("\n  Dry run: nothing written. --diff shows the lines; --apply writes, asking for each file.")
+                    _print_warnings(warnings)
+                    return 0
+                dirty = uncommitted([out] + ([dest(FLOWS_DIR + "/x").parent] if flows_dir else []))
+                if dirty and not args.force:
+                    print(f"\n  {out} has uncommitted changes that writing could overwrite:\n    "
+                          + "\n    ".join(dirty[:8]) + "\n  Commit or stash them, or rerun with --force.")
+                    return 1
+                chosen = []
+                take_all = args.yes or args.force
+                if offered and not take_all and not sys.stdin.isatty():
+                    raise ExtractError("--apply asks before each file; pass --yes to write them all without asking")
+                for item in offered:
+                    if not take_all:
+                        old = sync.normalize_text((out / item.file).read_text(encoding="utf-8-sig")) \
+                            if (out / item.file).is_file() else ""
+                        print("\n" + "\n".join(sync.unified_diff(item.file, old, item.text or "")))
+                        answer = _ask(f"Write {item.file} ({item.status})?")
+                        if answer == "q":
+                            break
+                        if answer == "n":
+                            continue
+                        if answer == "a":
+                            take_all = True
+                    chosen.append(item.file)
+
+            texts = {i.file: i.text for i in plan if i.text is not None}
+            written = []
+            root = out.resolve()
+            for rel in chosen:
+                path = dest(rel)
+                if root != path and root not in path.parents:
+                    raise ExtractError(f"refusing to write outside {out}: {rel}")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(texts[rel], encoding="utf-8", newline="\n")
+                written.append(path)
+            for rel in changed_generated:
+                path = dest(rel)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                body = generated[rel]
+                if isinstance(body, bytes):
+                    path.write_bytes(body)  # Studio's files are copied unchanged
+                else:
+                    path.write_text(body, encoding="utf-8", newline="\n")
             if summary is not None:
+                app_files = [dest(rel) for rel in [*proposed, *extra]]
                 summary.parent.mkdir(parents=True, exist_ok=True)
-                summary.write_text(build_summary(export, app, out, written, extra, warnings, kept,
+                summary.write_text(build_summary(export, app, out, app_files, extra, warnings, kept,
                                                  summary_at=summary), encoding="utf-8", newline="\n")
-    except ExtractError as exc:
+    except (ExtractError, sync.SyncError) as exc:
         print(f"extract_msapp: {exc}", file=sys.stderr)
         return 2
-    print(f"{app.display_name} ({app.name}): wrote {len(written)} file(s) to {out}")
+    print(f"\n  Wrote {len(written)} source file(s) and {len(changed_generated)} other file(s) to {out}")
     if CATALOG_FILE in extra:
         ds = json.loads(extra[CATALOG_FILE])
-        print(f"{CATALOG_FILE}: {len(ds['tables'])} table(s), {len(ds['flows'])} flow(s) added to the app"
+        print(f"  {CATALOG_FILE}: {len(ds['tables'])} table(s), {len(ds['flows'])} flow(s) added to the app"
               + (f", {len(ds['environment_variables'])} environment variable(s)" if "environment_variables" in ds else ""))
     if f"{FLOWS_DIR}/index.json" in extra:
-        print(f"{FLOWS_DIR}/: {len(json.loads(extra[FLOWS_DIR + '/index.json']))} flow(s) in the solution")
+        print(f"  flows: {len(json.loads(extra[FLOWS_DIR + '/index.json']))} flow(s) in the solution, "
+              f"in {dest(FLOWS_DIR + '/index.json').parent}")
     if summary is not None:
-        print(f"summary: {summary}")
+        print(f"  summary: {summary}")
+    if fresh:
+        print(f"  {sync.SETTINGS_FILE}: the app and splits used; a later run with --out {out} compares instead")
+    _print_warnings(warnings)
+    return 0
+
+
+def _group(rels: list[str]) -> set[str]:
+    return {r.split("/")[0] + "/" if "/" in r else r for r in rels}
+
+
+def _print_warnings(warnings: list[str]) -> None:
     for w in warnings:
         print(f"warning: {w}", file=sys.stderr)
-    if split and kept:
-        print(f"App properties left in App.pa.yaml: {', '.join(kept)}")
-    return 0
+
+
+def _print_plan(plan, sync, out: Path, *, limit: int | None, show_diff: bool) -> None:
+    counts = {s: sum(1 for i in plan if i.status == s) for s in sync.STATUS_ORDER}
+    print(f"  {counts['changed']} changed, {counts['new']} new, {counts['format']} formatting only, "
+          f"{counts['same']} unchanged, {counts['local-only']} local-only")
+    for item in plan:
+        if item.status == "same":
+            continue
+        detail = {"local-only": "(not in the export; left alone)",
+                  "format": "(formatting only; written with --include-format)"}.get(
+            item.status, f"(lines +{item.added} -{item.removed})")
+        print(f"    {item.status:<10}  {item.file} {detail}")
+        if item.status == "changed" and item.file.endswith(".fx"):
+            if item.added + item.removed <= 10:
+                old = sync.normalize_text((out / item.file).read_text(encoding="utf-8-sig"))
+                for ln in sync.unified_diff(item.file, old, item.text or "")[2:]:
+                    if ln[:1] in "+-":
+                        print(f"                  {ln.strip()}")
+        elif item.status == "changed":
+            if item.changes is None:
+                print("                  (not valid YAML on one side; compare with --diff)")
+            for ln in sync.describe_changes(item.changes, limit):
+                print(f"                  {ln}")
+        if show_diff and item.status in ("changed", "new"):
+            old = sync.normalize_text((out / item.file).read_text(encoding="utf-8-sig")) \
+                if (out / item.file).is_file() else ""
+            print("\n".join(sync.unified_diff(item.file, old, item.text or "")))
 
 
 if __name__ == "__main__":
