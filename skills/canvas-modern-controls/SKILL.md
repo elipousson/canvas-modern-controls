@@ -58,9 +58,11 @@ in `Src/*.pa.yaml`. Don't unzip it by hand; first ask what the user wants:
   checker skips `.fx` files, so split formulas aren't checked.
 - **Flows**: if the app calls Power Automate flows (`<Flow>.Run(` in its
   formulas) and the export is a solution `.zip`, offer `--flows`. It writes
-  each flow's definition to `flows/` with a summary in `flows/index.json`, and
-  warns when a formula calls a flow that isn't added to the app (tell the user;
-  they add it in Studio under Data > Add data > Power Automate).
+  each flow's definition to `flows/` with a summary in `flows/index.json`. An
+  `.msapp` holds only the app, with no flow definitions or environment
+  variables; its catalog still has each flow's `call` line. Either way, the
+  script warns when a formula calls a flow that isn't added to the app. Tell
+  the user; they add it in Studio under Data > Add data > Power Automate.
 
 Start with the extracted folder's `export-summary.md`. It says which export and
 solution version the files came from, when the app was last saved in Studio,

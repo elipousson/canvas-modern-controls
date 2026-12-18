@@ -413,7 +413,7 @@ def test_cli_writes_data_sources_by_default_and_flows_on_request(full_solution, 
     assert json.loads((out / "flows" / "UploadProjectFile.json").read_text()) == FLOW_JSON
     captured = capsys.readouterr()
     assert "2 table(s), 2 flow(s) added to the app" in captured.out
-    assert "Nightly / cleanup.Run( is in Cleanup.pa.yaml, but the flow isn't added" in captured.err
+    assert "Nightly / cleanup.Run( is in Cleanup.pa.yaml, but no flow by that name is added" in captured.err
     assert "UploadProjectFile.Run(" not in captured.err
 
 
@@ -522,3 +522,33 @@ def test_summary_path_must_be_markdown_and_not_an_export_file(msapp, tmp_path):
     assert ex.main([str(msapp), "--out", str(out), "--split-formulas", "--split", "OnStart=Notes.md",
                     "--summary", str(out / "Notes.md")]) == 2
     assert not out.exists()
+
+
+# --- a bare .msapp (no solution around it) ---------------------------------------
+def test_bare_msapp_flags_flow_calls_without_flows_option(tmp_path, capsys):
+    app = tmp_path / "Bare.msapp"
+    app.write_bytes(msapp_bytes(extra={
+        "References\\DataSources.json": json.dumps(DATA_SOURCES).encode(),
+        "Src\\Calls.pa.yaml": (b"Screens:\n  Calls:\n    Properties:\n      OnVisible: |-\n"
+                                b"        =UploadProjectFile.Run(1, 2);\n"
+                                b"        'Send Report'.Run(\"x\");\n"
+                                b"        cmp_Runner.Run(1)\n"
+                                b"    Children:\n      - cmp_Runner:\n          Control: CanvasComponent\n"),
+    }))
+    out = tmp_path / "app"
+    assert ex.main([str(app), "--out", str(out)]) == 0
+    err = capsys.readouterr().err
+    assert "Send Report.Run( is in Calls.pa.yaml, but no flow by that name is added" in err
+    assert "UploadProjectFile.Run(" not in err  # added to the app
+    assert "cmp_Runner" not in err  # defined in the source, so not a flow
+    md = (out / "export-summary.md").read_text()
+    assert "This came from an `.msapp`, which holds only the app." in md
+    assert "Send Report.Run(" in md
+    cat = json.loads((out / "data-catalog.json").read_text())
+    assert "environment_variables" not in cat and "environment_variable" not in cat["tables"][0]
+
+
+def test_run_calls():
+    src = {"a.pa.yaml": "=Flow1.Run(); 'It''s A Flow'.Run(); Self.Run(); x.y.Run()",
+           "b.pa.yaml": "- Flow1:\n    Control: X\n=Flow2.Run()"}
+    assert ex.run_calls(src) == {"It's A Flow": ["a.pa.yaml"], "Flow2": ["b.pa.yaml"]}

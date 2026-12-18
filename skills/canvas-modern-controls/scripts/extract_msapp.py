@@ -601,6 +601,29 @@ def _safe_file_name(name: str) -> str:
     return cleaned or "flow"
 
 
+# Power Fx names that are never a flow.
+BUILT_IN_NAMES = frozenset({"Self", "Parent", "ThisItem", "ThisRecord", "App", "Host"})
+RUN_CALL = re.compile(r"(?:'((?:[^']|'')+)'|(?<![\w.'])([A-Za-z_]\w*))\.Run\(")
+
+
+def run_calls(src: dict[str, str]) -> dict[str, list[str]]:
+    """Names called as <name>.Run( in the source, with the files that call them.
+
+    Flows are called this way. Names the source defines itself (a control or
+    component with a Run property) are left out.
+    """
+    defined: set[str] = set()
+    for text in src.values():
+        defined.update(m.group(1).strip("'\"") for m in re.finditer(r"^\s*-?\s*('[^']+'|\"[^\"]+\"|[\w ]+):", text, re.M))
+    calls: dict[str, set[str]] = {}
+    for rel, text in src.items():
+        for m in RUN_CALL.finditer(text):
+            name = m.group(1).replace("''", "'") if m.group(1) else m.group(2)
+            if name not in defined and name not in BUILT_IN_NAMES:
+                calls.setdefault(name, set()).add(rel)
+    return {k: sorted(v) for k, v in calls.items()}
+
+
 def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, bytes]:
     """Studio's own files from the .msapp, unchanged: {relative path: bytes}.
 
@@ -636,9 +659,9 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
     """The extra files to write next to the app's source, and warnings.
 
     Returns ({relative path: text, or bytes to copy unchanged}, [warning]).
-    With `flows`, `src` (from read_src) is searched for "<flow>.Run(" to fill
-    each flow's `called_from`; a flow called there but not added to the app
-    gives a warning.
+    `src` (from read_src) is searched for "<name>.Run(": a name that isn't a
+    flow added to the app gives a warning (this needs only the .msapp), and
+    with `flows` it fills each flow's `called_from`.
     """
     files: dict[str, str | bytes] = {}
     if studio_files:
@@ -648,10 +671,13 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
     if any(isinstance(props.get(k), int) and props[k] > 0 for k in ("ParserErrorCount", "BindingErrorCount")):
         warnings.append(f"Studio saved this app with {props.get('ParserErrorCount', 0)} parser error(s) and "
                         f"{props.get('BindingErrorCount', 0)} binding error(s); Studio's App checker lists them")
-    added: set[str] = set()
-    if catalog or flows:
-        ds = read_data_sources(source, app)
-        added = {f.get("workflow_id", "") for f in ds["flows"]}
+    ds = read_data_sources(source, app)
+    added = {f.get("workflow_id", "") for f in ds["flows"]}
+    known = {f["name"] for f in ds["flows"]} | {c["name"] for c in ds.get("connectors", [])}
+    for name, where in sorted(run_calls(src or {}).items()):
+        if name not in known:
+            warnings.append(f"{name}.Run( is in {', '.join(where)}, but no flow by that name is added to this "
+                            "app (Data > Add data > Power Automate), so that formula fails")
     if catalog:
         env = read_environment_variables(source)
         if env:
@@ -680,9 +706,6 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
             called_from = sorted(rel for rel, text in (src or {}).items() if s["name"] and call.search(text))
             is_added = s.get("workflow_id") in added
             index.append({**s, "file": file, "added_to_app": is_added, "called_from": called_from})
-            if called_from and not is_added:
-                warnings.append(f"{s['name']}.Run( is in {', '.join(called_from)}, but the flow isn't added "
-                                "to this app (Data > Add data > Power Automate), so that formula fails")
         files[f"{FLOWS_DIR}/index.json"] = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     return files, warnings
 
@@ -798,6 +821,10 @@ def build_summary(source: str | Path, app: App, out: Path, written: list[Path],
              f"Written by `extract_msapp.py` each time it extracts this app; don't edit it.", "",
              "| | |", "|---|---|"]
     lines += [f"| {k} | {_md(v)} |" for k, v in rows]
+    if solution is None:
+        lines += ["", "This came from an `.msapp`, which holds only the app. Environment variables, flow "
+                      "definitions (`--flows`) and the solution's version are in a solution export "
+                      "(Solutions > Export), so they aren't here."]
 
     if props:
         lines += ["", "## App settings (Properties.json)", ""]

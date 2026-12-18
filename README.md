@@ -88,8 +88,10 @@ added to the app, with its inputs, what it returns and the shape of the call. Fr
 solution it also lists the environment variables, leaving out the values of secrets.
 `--flows` (solution `.zip` only) adds the solution's cloud flows in `flows/`: each
 definition, plus an `index.json` with each flow's trigger, inputs, returned fields,
-actions, whether it's added to the app, and which files call it. A flow that a formula
-calls but that isn't added to the app gives a warning.
+actions, whether it's added to the app, and which files call it. Whether or not `--flows`
+is used, and from an `.msapp` too, a `<name>.Run(` call with no flow of that name added to
+the app gives a warning. An `.msapp` holds only the app, so its catalog has no environment
+variables and `--flows` isn't available; the summary says so.
 
 Studio's own files are copied unchanged, one file each as Studio keeps them: the
 `References/` folder (`DataSources.json`, `Templates.json`, `Themes.json`,
