@@ -7,10 +7,10 @@ controls"). Use the new control for new work; update existing ones in Studio.
 
 | Don't use | Use | Notes |
 |---|---|---|
-| `Text@0.0.51`, `Label@2.5.1` | `ModernText@1.0.0` | `Color`, `Size`, `FontWeight`, `Fill`, `Padding*`, `Radius*`, `Wrap`, `AutoHeight`, `Align`, `VerticalAlign`. No `Tooltip` or `DisplayMode`. |
+| `Text@0.0.51`, `Label@2.5.1` | `ModernText@1.0.2` | `Color`, `Size`, `FontWeight`, `Fill`, `Padding*`, `Radius*`, `Wrap`, `AutoHeight`, `Align`, `VerticalAlign`, `DisplayMode`. No `Tooltip` (the app template for `@1.0.0` lists `DisplayMode` but not `Tooltip`, `Role` or `Live`). |
 | `Button@0.0.45` | `ModernButton@1.0.0` | `Appearance: =ButtonAppearance.Primary` / `Secondary` / `Outline` / `Subtle` / `Transparent`; `Layout: =ButtonLayout.IconOnly` etc.; `Icon` + `IconStyle: =IconStyle.Outline` / `Filled`. |
 | `Badge@0.0.24` | `ModernBadge@1.0.0` | `Content` (valid to set; don't read it back with `Self.Content`: Studio says "'Content' isn't recognized"; repeat the expression or use a variable instead. The formula-bar note "This formula uses scope, which is not currently supported for evaluation" on a gallery formula is only the preview skipping `ThisItem`, not an error), `Intent: =BadgeIntent.*`, `Appearance: =BadgeAppearance.Filled` / `Ghost` / `Outline` / `Tint`, `Shape: =BadgeShape.*`. |
-| `TextInput@0.0.54` | `ModernTextInput@1.1.2` | `Default`, `Placeholder`, `Type: =TextInputType.SingleLine` / `Multiline` / `Password` / `Search`; output is `Text`; `MaxLength`, `Required`, `ValidationState`. `OnChange` fires on blur only; `TriggerOutput` (default `Keypress`; `Delayed` in forms) controls when `.Text` updates. |
+| `TextInput@0.0.54` | `ModernTextInput@1.1.4` | `Default`, `Placeholder`, `Type: =TextInputType.SingleLine` / `Multiline` / `Password` / `Search`; output is `Text`; `MaxLength`, `Required`, `ValidationState`. `OnChange` fires on blur only; `TriggerOutput` (default `Keypress`; `Delayed` in forms) controls when `.Text` updates. |
 | `NumberInput@2.9.12` | `ModernNumberInput@1.1.2` | `Default`, `Value` (output), `Min`, `Max`, `Step`, `Precision: =DecimalPrecision.'2'`, `HintText`. `TriggerOutput` was removed; `OnChange` fires on blur and step clicks. |
 | `DatePicker@0.0.46` | `ModernDatePicker@1.0.2` | `SelectedDate`, `Format`, `StartDate`, `EndDate`, `Required`, `ValidationState`. |
 | `ComboBox@0.0.51`, `Dropdown` (classic) | `ModernCombobox@1.1.2` (multi-select, or a long list that needs search), `ModernDropdown@1.0.0` (single pick from a list), `ModernRadio@1.0.0` (a few options that should all be visible). See "Choosing a selection control" below | Combobox: `SelectMultiple` defaults to `true` (set `=false` for single select), `InputTextPlaceholder`, `ItemDisplayText` (replaces `Fields`), `DelayOutput` (replaces `TriggerOutput`), `DefaultSelectedItems`. Dropdown: `Default` (replaces `DefaultSelectedItems`). |
@@ -109,8 +109,8 @@ See "Updates since February 2026" below for the full tables.
   `ModernAvatarGroup` take `=AvatarColor.Brand`; and the item columns of `Toolbar`).
   When unsure, check the docs table or `describe_control`.
 - The version in a Microsoft example is not the current one (the Combobox
-  example says `@1.0.0`; current is `@1.1.2`). Take the version from Studio
-  or an existing control in the app.
+  example says `@1.0.0`; current is `@1.1.2`). In an existing app, use the
+  app's version; otherwise the newest in `control-versions.json`.
 - `ModernText` has no `Tooltip` property. Wrap in a control that has one or
   drop the tooltip (Studio error PA2108).
 - Custom component `Event` properties need a non-empty `Default`

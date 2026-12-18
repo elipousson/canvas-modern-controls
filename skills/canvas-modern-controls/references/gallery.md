@@ -67,7 +67,7 @@ Count rows with `Gallery.AllItemsCount`, not `CountRows(Gallery.AllItems)`; see
             Fill: =App.Theme.Colors.Background1
           Children:
             - txt_Name:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   Text: =ThisItem.Title
                   AccessibleLabel: =Self.Text

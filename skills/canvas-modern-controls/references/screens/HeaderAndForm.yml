@@ -48,7 +48,7 @@ Screens:
                         Width: =Parent.Width
                       Children:
                         - AppTitle4:
-                            Control: ModernText@1.0.0
+                            Control: ModernText@1.0.2
                             Properties:
                               FillPortions: =If(App.Width < 640, 1, 0)
                               Font: =Font.'Segoe UI'
@@ -121,7 +121,7 @@ Screens:
                         LayoutMinWidth: =16
                         Width: =Parent.Width
             - NavDivider4:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   Fill: =RGBA(237, 237, 237, 1)
                   Height: =2
@@ -151,7 +151,7 @@ Screens:
                   Width: =Parent.Width
                 Children:
                   - PageTitle2:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         AutoHeight: =true
                         FontWeight: =FontWeight.Bold
@@ -163,7 +163,7 @@ Screens:
                         Text: ="Submit your artwork"
                         Width: =Parent.Width - If(App.Width < 640, 32, 80)
                   - PageSubtitle2:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         AutoHeight: =true
                         Color: =RGBA(96, 94, 92, 1)
@@ -195,7 +195,7 @@ Screens:
                   Width: =If(App.Width < 760, Parent.Width - If(App.Width < 640, 32, 80), 720)
                 Children:
                   - FormCardTitle1:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         FontWeight: =FontWeight.Semibold
                         Height: =28

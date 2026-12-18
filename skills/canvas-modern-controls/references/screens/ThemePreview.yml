@@ -25,7 +25,7 @@ Screens:
             Width: =Parent.Width
           Children:
             - txt_Title_ThemePreview:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   AccessibleLabel: =Self.Text
                   FillPortions: =0
@@ -33,7 +33,7 @@ Screens:
                   Size: =20
                   Text: ="Theme preview (App.Theme)"
             - txt_Font_ThemePreview:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   AccessibleLabel: =Self.Text
                   FillPortions: =0
@@ -85,7 +85,7 @@ Screens:
                         Content: ="Highlight badge"
                         Width: =140
                   - txt_Body_ThemePreview:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         AccessibleLabel: =Self.Text
                         FillPortions: =0
@@ -200,7 +200,7 @@ Screens:
                         Width: =360
                       Children:
                         - txt_ThemeColorsHeader_ThemePreview:
-                            Control: ModernText@1.0.0
+                            Control: ModernText@1.0.2
                             Properties:
                               AccessibleLabel: =Self.Text
                               FillPortions: =0
@@ -260,7 +260,7 @@ Screens:
                                           Height: =32
                                           Width: =140
                                     - txt_ThemeSlot_ThemePreview:
-                                        Control: ModernText@1.0.0
+                                        Control: ModernText@1.0.2
                                         Properties:
                                           AccessibleLabel: =Self.Text
                                           FillPortions: =1
@@ -277,7 +277,7 @@ Screens:
                         Width: =480
                       Children:
                         - txt_OldColorsHeader_ThemePreview:
-                            Control: ModernText@1.0.0
+                            Control: ModernText@1.0.2
                             Properties:
                               AccessibleLabel: =Self.Text
                               FillPortions: =0
@@ -326,7 +326,7 @@ Screens:
                                           Height: =32
                                           Width: =100
                                     - txt_OldLabel_ThemePreview:
-                                        Control: ModernText@1.0.0
+                                        Control: ModernText@1.0.2
                                         Properties:
                                           AccessibleLabel: =Self.Text
                                           FillPortions: =1

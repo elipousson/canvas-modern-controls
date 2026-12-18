@@ -74,10 +74,10 @@ More errors and fixes: `references/studio-errors.md`.
 
 | Don't write | Write |
 |---|---|
-| `Text@`, `Label@` | `ModernText@1.0.0` |
+| `Text@`, `Label@` | `ModernText@1.0.2` |
 | `Button@` | `ModernButton@1.0.0` |
 | `Badge@` | `ModernBadge@1.0.0` |
-| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.2`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.2` |
+| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.4`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.2` |
 | `Attachments@` | `ModernAttachments@1.3.0` (preview) |
 | `Progress@` | `ModernProgressBar@1.0.0` |
 | `Classic/Icon@` | `ModernIcon@1.1.1` (or icon-only `ModernButton`) |
@@ -107,8 +107,8 @@ Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it
 **Which version wins.** The versions pinned in this skill are an offline fallback; the newest version known for each control, and whether moving to it is safe, is in `references/control-versions.json`. In this order:
 
 1. When a Canvas Authoring session is connected, copy `Control:` (and any `Variant` or component keywords) exactly from `describe_control`. Don't add, drop or change an `@version` by hand: every instance of a control type must use the same version, and a mismatch makes Studio bind the older template and report valid properties as unknown (for example "Unknown property 'Color' for control type 'Text'").
-2. In an existing app, match the version the app already uses for that control type: run the checker with `--app <app folder or export>` on the new YAML (it reports any other version as a problem), or `--versions` to list the app's versions. Studio exports can already mix two versions of one control (the checker warns); either is fine for new YAML.
-3. Otherwise use the newest version in `control-versions.json`, and say whether it came from a Studio insert or only from Learn.
+2. In an existing app, use the version the app already has for each control type, **looked up before writing**, not fixed afterwards: run `check_canvas_yaml.py --versions <app folder or export>` (or read the `Control:` lines of the app's files) and write at those versions, even where this skill shows a newer one. Then check the new YAML with `--app <app>`, which reports any other version as a problem. A control type the app doesn't have yet takes the newest version.
+3. Otherwise (a new app, a standalone snippet) use the versions this skill shows, which are what Studio inserts (`control-versions.json` says where each came from).
 
 **An app's `Templates.json` beats this skill's tables.** An export (`.msapp` or solution `.zip`) holds `References/Templates.json`: one template per control type the app uses, with its version and every property, its type and whether it's an output. When you have one (the export, or a folder from `extract_msapp.py`), its versions are the app's versions, and the checker uses it: the checker finds it automatically, or pass `--templates`, and with a solution holding several apps, `--app <export> --app-name <name>`. It doesn't cover controls the app doesn't use yet, behavior, layout or accessibility; for those the references still apply.
 
@@ -132,7 +132,7 @@ Screens:
             PaddingRight: =16
           Children:
             - lbl_Title_EditRequest:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   Text: ="Edit request"
                   AccessibleLabel: =Self.Text
@@ -144,12 +144,12 @@ Screens:
                   LayoutGap: =4
                 Children:
                   - lbl_Name_EditRequest:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         Text: ="Request name"
                         AccessibleLabel: =Self.Text
                   - txt_Name_EditRequest:
-                      Control: ModernTextInput@1.1.2
+                      Control: ModernTextInput@1.1.4
                       Properties:
                         Default: =gblRequest.Title
                         Placeholder: ="Enter a name"
@@ -162,7 +162,7 @@ Screens:
                   LayoutGap: =4
                 Children:
                   - lbl_Status_EditRequest:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         Text: ="Status"
                         AccessibleLabel: =Self.Text

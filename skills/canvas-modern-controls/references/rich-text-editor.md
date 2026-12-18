@@ -4,7 +4,7 @@ A WYSIWYG editor whose input and output are HTML. There's no modern version, so
 `RichTextEditor@` is not classic and not a previous version: keep it, and use it
 for formatted multi-line text (a SharePoint enhanced rich text column, notes
 with lists and links). For plain multi-line text use
-`ModernTextInput@1.1.2` with `Type: =TextInputType.Multiline`.
+`ModernTextInput@1.1.4` with `Type: =TextInputType.Multiline`.
 
 Sources: Microsoft Learn, `control-richtexteditor` (checked 2026-12-18);
 Studio's YAML for a newly inserted control (2026-12-18).
