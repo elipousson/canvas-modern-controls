@@ -2,7 +2,8 @@
 """Check Power Apps canvas YAML (.pa.yaml / screen .yml) against the skill's rules.
 
 Usage:
-    python3 -I check_canvas_yaml.py [--schema] [--versions] [--app APP] [--no-notes] [--no-a11y] [--no-warn] PATH ...
+    python3 -I check_canvas_yaml.py [--schema] [--versions] [--app APP [--app-name NAME]]
+        [--templates FILE] [--no-notes] [--no-a11y] [--no-warn] PATH ...
 
 PATH is a file, or a directory searched recursively for *.yml and *.pa.yaml,
 or an export: an app's .msapp or a solution .zip. An export's Src/*.pa.yaml
@@ -39,6 +40,15 @@ the PATHs are then checked as part of that app, so a new screen or snippet
 must use a version the app already has. APP's own files aren't reported.
 --versions also prints each app's versions against the newest known.
 
+When an app's References/Templates.json is available (in an export, in a
+folder written by extract_msapp.py, beside the files, or given with
+--templates), each control is also checked against that app's own template:
+a property the template doesn't have (PA2108), setting an output property,
+and an enum of the wrong type (BadgeAppearance on a button). Properties from
+an AutoLayout parent (FillPortions, LayoutMin*, ...) and table columns are
+exempt. Without Templates.json these checks are skipped; the rules above still
+apply.
+
 Exit status: 0 clean, 1 problems found, 2 usage or I/O error (including "no
 files found", so an empty glob cannot pass silently).
 
@@ -50,6 +60,7 @@ from __future__ import annotations
 import argparse
 import functools
 import importlib.util
+import json
 import re
 import sys
 import tempfile
@@ -278,7 +289,7 @@ def lint_formula(where: str, line: int, text: str, elsewhere: set[str]) -> Itera
 
 # --- per-control checks -------------------------------------------------------
 def check_control(name: str, node, in_component: bool, gallery_depth: int,
-                  elsewhere: set[str]) -> Iterator[Finding]:
+                  elsewhere: set[str], tpl=None) -> Iterator[Finding]:
     ctl = scalar(child(node, "Control")) or ""
     variant = scalar(child(node, "Variant")) or ""
     line = line_of(node)
@@ -298,6 +309,8 @@ def check_control(name: str, node, in_component: bool, gallery_depth: int,
         text = scalar(value_node) or ""
         yield from lint_formula(where, pl, text, elsewhere)
         yield from check_property(where, ctl, variant, is_modern, in_component, key, pl, text)
+        if tpl is not None:
+            yield from check_against_template(where, ctl, is_modern, key, pl, text, tpl)
     yield from check_accessibility(where, ctl, props, line)
     yield from walk_children(child(node, "Children"), in_component,
                              gallery_depth + ctl.startswith("Gallery"), elsewhere)
@@ -336,6 +349,32 @@ def check_property(where: str, ctl: str, variant: str, is_modern: bool,
             yield Finding(pl, PROBLEM, f'{where}: Default must be a record like {{Value: "x"}}')
 
 
+ENUM_VALUE = re.compile(r"=\s*'?([A-Za-z]\w*)'?\.(?:\w+|'[^']+')\s*")
+
+
+def check_against_template(where: str, ctl: str, is_modern: bool, key: str, line: int,
+                           text: str, tpl) -> Iterator[Finding]:
+    """Check a property against the app's own template for this control (Templates.json)."""
+    at = load_app_templates_module()
+    t = tpl.for_control(ctl)
+    if t is None or not t.props or at.control_key(ctl) in at.INCOMPLETE:
+        return
+    label = f"{t.name}@{t.version}"
+    prop = t.props.get(key)
+    if prop is None:
+        already = (is_modern and key in OLD_PROPS) or any(
+            ctl.startswith(prefix) and key in renames for prefix, renames in WRONG_PROPS.items())
+        if key not in at.PARENT_PROPS and not already:
+            yield Finding(line, PROBLEM, f"{where}: {key} isn't a property of {label}, this app's template "
+                                         "(Templates.json); Studio rejects it (PA2108)")
+        return
+    if prop.direction == "out":
+        yield Finding(line, PROBLEM, f"{where}: {key} is an output of {label}; read it, don't set it")
+    m = ENUM_VALUE.fullmatch(text.strip())
+    if m and at.is_enum(prop.datatype) and m.group(1) in tpl.enums and m.group(1) != prop.datatype:
+        yield Finding(line, PROBLEM, f"{where}: {key} takes {prop.datatype} values in {label}, not {m.group(1)}")
+
+
 def check_accessibility(where: str, ctl: str, props, line: int) -> Iterator[Finding]:
     """Static approximations of Studio's Accessibility checker (it can't see defaults)."""
     base = ctl.split("@")[0]
@@ -372,20 +411,20 @@ def check_accessibility(where: str, ctl: str, props, line: int) -> Iterator[Find
 
 
 def walk_children(node, in_component: bool, gallery_depth: int,
-                  elsewhere: set[str]) -> Iterator[Finding]:
+                  elsewhere: set[str], tpl=None) -> Iterator[Finding]:
     """Visit every control under a Children list or a name -> control mapping."""
     if isinstance(node, yaml.SequenceNode):
         for entry in node.value:
-            yield from walk_children(entry, in_component, gallery_depth, elsewhere)
+            yield from walk_children(entry, in_component, gallery_depth, elsewhere, tpl)
     elif isinstance(node, yaml.MappingNode):
         for key, _, value in items(node):
             if child(value, "Control") is not None:
-                yield from check_control(key, value, in_component, gallery_depth, elsewhere)
+                yield from check_control(key, value, in_component, gallery_depth, elsewhere, tpl)
             else:
-                yield from walk_children(value, in_component, gallery_depth, elsewhere)
+                yield from walk_children(value, in_component, gallery_depth, elsewhere, tpl)
 
 
-def check_components(node, elsewhere: set[str]) -> Iterator[Finding]:
+def check_components(node, elsewhere: set[str], tpl=None) -> Iterator[Finding]:
     for cname, _, cnode in items(node):
         for key, key_node, prop in items(child(cnode, "CustomProperties")):
             kind = scalar(child(prop, "PropertyKind"))
@@ -399,7 +438,7 @@ def check_components(node, elsewhere: set[str]) -> Iterator[Finding]:
                     yield Finding(line_of(key_node), WARN, msg + "; Studio exports this form, so it may paste fine")
                 else:
                     yield Finding(line_of(key_node), PROBLEM, msg)
-        yield from walk_children(child(cnode, "Children"), True, 0, elsewhere)
+        yield from walk_children(child(cnode, "Children"), True, 0, elsewhere, tpl)
 
 
 # --- per-file checks ----------------------------------------------------------
@@ -431,7 +470,7 @@ def load_schema_validator():
         return None, f"{type(exc).__name__}: {str(exc)[:120]}"
 
 
-def check_file(path: Path, ctx: Context, validator=None) -> list[Finding]:
+def check_file(path: Path, ctx: Context, validator=None, tpl=None) -> list[Finding]:
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError) as exc:
@@ -454,12 +493,12 @@ def check_file(path: Path, ctx: Context, validator=None) -> list[Finding]:
         screens, components = child(root, "Screens"), child(root, "ComponentDefinitions")
     if screens is not None:
         for _, _, screen in items(screens):
-            findings += walk_children(child(screen, "Children"), False, 0, elsewhere)
+            findings += walk_children(child(screen, "Children"), False, 0, elsewhere, tpl)
     if components is not None:
-        findings += check_components(components, elsewhere)
+        findings += check_components(components, elsewhere, tpl)
     if screens is None and components is None:
         # A fragment: a list of controls, or a mapping of name -> control.
-        findings += walk_children(root, False, 0, elsewhere)
+        findings += walk_children(root, False, 0, elsewhere, tpl)
 
     is_full_app = isinstance(root, yaml.MappingNode) and any(
         child(root, k) is not None for k in ("Screens", "ComponentDefinitions", "App"))
@@ -488,6 +527,23 @@ def load_versions():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+@functools.cache
+def load_app_templates_module():
+    """Import the sibling app_templates.py by path."""
+    spec = importlib.util.spec_from_file_location("app_templates", HERE / "app_templates.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def find_templates(files: list[Path], roots: Iterable[Path] = ()) -> Path | None:
+    """An app's References/Templates.json: under a root folder, or beside/above its files."""
+    candidates = [Path(r) / "References" / "Templates.json" for r in roots]
+    for f in files:
+        candidates += [d / "References" / "Templates.json" for d in list(f.parents)[:4]]
+    return next((c for c in candidates if c.is_file()), None)
 
 
 def version_findings(groups: dict[str, list[Path]], baseline: list[Path] | None = None
@@ -572,6 +628,13 @@ def _extract_apps(ex, export, path: Path, tmp: Path, labels: dict[Path, str]) ->
             errors.append(f"{path}: {exc}")
             continue
         out = tmp / f"{i}-{app.name}"
+        try:
+            templates = export.app_json(app, "References/Templates.json")
+        except (ex.ExtractError, ValueError):
+            templates = None
+        if templates:
+            (out / "References").mkdir(parents=True, exist_ok=True)
+            (out / "References" / "Templates.json").write_text(json.dumps(templates), encoding="utf-8")
         for rel, text in src.items():
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -624,6 +687,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--schema", action="store_true", help="also validate structure against references/pa.schema.yaml (needs jsonschema)")
     ap.add_argument("--versions", action="store_true", help="print each app's control versions against the newest known")
     ap.add_argument("--app", metavar="APP", help="existing app (folder, .msapp or solution .zip) whose versions the PATHs must match")
+    ap.add_argument("--app-name", metavar="NAME", help="with --app on a solution holding several apps: the app's name, or part of it")
+    ap.add_argument("--templates", metavar="FILE", help="an app's References/Templates.json to check controls against (found automatically in exports and extracted folders)")
     ap.add_argument("--no-notes", action="store_true", help="hide previous-version notes")
     ap.add_argument("--no-a11y", action="store_true", help="hide accessibility warnings")
     ap.add_argument("--no-warn", action="store_true", help="hide lint warnings")
@@ -643,10 +708,21 @@ def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
     files, errors, labels = collect_files(args.paths, tmp, groups)
     baseline: list[Path] = []
     if getattr(args, "app", None):
-        baseline, app_errors, _ = collect_files([args.app], tmp / "app")
+        base_groups: dict[str, list[Path]] = {}
+        baseline, app_errors, _ = collect_files([args.app], tmp / "app", base_groups)
         errors += app_errors
         if not baseline and not app_errors:
             errors.append(f"{args.app}: no .yml or .pa.yaml files found")
+        if len(base_groups) > 1:  # a solution with several apps: use one
+            names = {key.rsplit(": ", 1)[-1]: key for key in base_groups}
+            wanted = (getattr(args, "app_name", None) or "").lower()
+            hits = [n for n in names if wanted and wanted == n.lower()] or \
+                   [n for n in names if wanted and wanted in n.lower()]
+            if len(hits) != 1:
+                print(f"{args.app} has {len(names)} apps; pick one with --app-name ({', '.join(sorted(names))})",
+                      file=sys.stderr)
+                return 2
+            baseline = base_groups[names[hits[0]]]
         checked = set(files)
         baseline = [f for f in baseline if f not in checked]
         groups = {f"{args.app} (with {', '.join(args.paths)})": files}
@@ -664,9 +740,29 @@ def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
 
     ctx = Context(files)
     by_file, uses_by_app = version_findings(groups, baseline)
+    tpl_by_file: dict[Path, object] = {}
+    at = load_app_templates_module()
+    explicit = getattr(args, "templates", None)
+    for app, members in groups.items():
+        if explicit:
+            path = Path(explicit)
+        else:
+            root = Path(args.app) if getattr(args, "app", None) else Path(app)
+            path = find_templates(baseline or members, [root] if root.is_dir() else [])
+        if path is None:
+            continue
+        try:
+            loaded = at.load_app_templates(path)
+        except (OSError, ValueError, KeyError) as exc:
+            print(f"{path}: can't read templates ({exc}); template checks skipped", file=sys.stderr)
+            continue
+        where = explicit or ("the export" if path.is_relative_to(tmp) else str(path))
+        print(f"{app}: checking controls against the app's templates ({where})", file=sys.stderr)
+        for f in members:
+            tpl_by_file[f] = loaded
     counts = {PROBLEM: 0, NOTE: 0, A11Y: 0, WARN: 0}
     for f in files:
-        for finding in sorted(set(check_file(f, ctx, validator)) | set(by_file.get(f, []))):
+        for finding in sorted(set(check_file(f, ctx, validator, tpl_by_file.get(f))) | set(by_file.get(f, []))):
             if hidden.get(finding.severity):
                 continue
             counts[finding.severity] += 1

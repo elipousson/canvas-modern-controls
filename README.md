@@ -30,7 +30,8 @@ versions and properties; the tables here are the offline fallback.
 skills/canvas-modern-controls/
   SKILL.md              rules, control picker, sample screen (loaded when triggered)
   references/           per-control and per-topic notes, loaded on demand
-  scripts/              check_canvas_yaml.py, control_versions.py, extract_msapp.py, fluent_icons.txt
+  scripts/              check_canvas_yaml.py, app_templates.py, control_versions.py, extract_msapp.py,
+                        fluent_icons.txt
 tests/                  pytest suite for the scripts
 evals/trigger-evals.json  20 should/should-not-trigger prompts for description tuning
 ```
@@ -84,6 +85,13 @@ Each PATH is checked as its own app (each app in an export too). In an app, an o
 version than the newest known is a note, once per control type; two versions of one
 control is a warning, since Studio's own exports can do that. With `--app`, a control in
 the new YAML at a version the app doesn't have is a problem.
+
+With an app's `References/Templates.json` (found automatically in an export or a folder
+written by `extract_msapp.py`, or given with `--templates FILE`), each control is also
+checked against that app's own template: properties the template lacks (Studio's PA2108),
+setting an output such as a text input's `Text`, and an enum of the wrong type. With a
+solution holding several apps, `--app` needs `--app-name`. `app_templates.py
+Templates.json` prints what an app's templates contain.
 
 `control_versions.py` edits text, not the app. For files synced from Studio, update the
 control in Studio first (it migrates properties), then sync. It changes every file or

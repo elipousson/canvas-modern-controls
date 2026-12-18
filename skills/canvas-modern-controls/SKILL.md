@@ -110,6 +110,8 @@ Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it
 2. In an existing app, match the version the app already uses for that control type: run the checker with `--app <app folder or export>` on the new YAML (it reports any other version as a problem), or `--versions` to list the app's versions. Studio exports can already mix two versions of one control (the checker warns); either is fine for new YAML.
 3. Otherwise use the newest version in `control-versions.json`, and say whether it came from a Studio insert or only from Learn.
 
+**An app's `Templates.json` beats this skill's tables.** An export (`.msapp` or solution `.zip`) holds `References/Templates.json`: one template per control type the app uses, with its version and every property, its type and whether it's an output. When you have one (the export, or a folder from `extract_msapp.py`), check against it: the checker finds it automatically, or pass `--templates`, and with a solution holding several apps, `--app <export> --app-name <name>`. It doesn't cover controls the app doesn't use yet, behavior, layout or accessibility; for those the references still apply.
+
 To move an app to a newer version, update the control in Studio (it updates every instance and migrates properties) and sync the files. `scripts/control_versions.py --upgrade NAME PATH` (dry run unless `--write`) rewrites the version in every file at once; use it for YAML that isn't in an app yet or to catch files up after Studio, never in place of the Studio update. It refuses a move the list marks `renames`. When Studio inserts a newer version than the list has, update `control-versions.json`.
 
 ## Sample screen
