@@ -1,6 +1,6 @@
 ---
 name: canvas-modern-controls
-description: Use before writing, editing, reviewing, or debugging any Power Apps canvas app source - .pa.yaml, screen/component .yml, or App Formulas .fx, or an exported .msapp or solution .zip - so only current Modern* controls and property names are used (no Label@, Form@, Classic/*, Rectangle@, or pre-2026 Text@/Button@/TextInput@ versions). Also use for errors pasting YAML into Studio (PA1001, PA2108, PA2231), Studio's Accessibility checker, galleries, data grids, forms, toolbars, navigation, themes/App.Theme, Fluent icon names, responsive layout, and component definitions - even a one-control tweak or when the user only says "fix this Power Apps screen" or "add a screen". Works offline from files; use alongside the canvas-apps plugin when a Studio session is connected. Not for Power Automate, SharePoint list design, or Power Fx questions with no canvas YAML.
+description: Use before writing, editing, reviewing or debugging Power Apps canvas app source (.pa.yaml, screen or component .yml, App Formulas .fx) or an exported .msapp or solution .zip, even for a one-control tweak or "add a screen". Keeps controls modern (no Label@, Form@, Classic/*, Rectangle@ or pre-2026 versions) and covers Studio paste errors (PA1001, PA2108, PA2231), the Accessibility checker, galleries, grids, forms, navigation, themes, Fluent icons and responsive layout. Works offline; pairs with the canvas-apps plugin. Not for Power Automate, SharePoint lists, or Power Fx without canvas YAML.
 ---
 
 # Canvas App YAML: modern controls only
@@ -40,63 +40,22 @@ input, applies to every device.
 
 ## Starting from an exported app
 
-A solution `.zip` (Solutions > Export) or an app's `.msapp` holds the app's YAML
-in `Src/*.pa.yaml`. Don't unzip it by hand; first ask what the user wants:
+A solution `.zip` or an app's `.msapp` holds the app's YAML. Don't unzip it by
+hand:
 
-- **Audit or review only**: don't ask where to put anything. Pass the export
-  straight to the checker (`check_canvas_yaml.py app.msapp` or `solution.zip`);
-  it reads every app into a temporary folder and names findings `<app>/<file>`.
-  To read the screens yourself, extract to a temporary folder and say so.
-- **Keep or edit the source**: ask where to put the app's files, unless the user
-  already said, and whether to move the named formulas into `App Formulas.fx`.
-  Then run
-  `python3 -I <skill>/scripts/extract_msapp.py SOURCE --out DIR [--app NAME] [--split-formulas]`.
-  `--list` shows the apps in a solution; `--app` picks one (a solution with one
-  app needs none). `--split PROPERTY=FILE` moves another App property, such as
-  `StartScreen`, into its own `.fx` file. `DIR` must be new or empty; don't pass
-  `--force` (overwrite the export's files) without the user's say-so. The
-  checker skips `.fx` files, so split formulas aren't checked.
-- **Flows**: if the app calls Power Automate flows (`<Flow>.Run(` in its
-  formulas) and the export is a solution `.zip`, offer `--flows`. It writes
-  each flow's definition to `flows/` with a summary in `flows/index.json`. An
-  `.msapp` holds only the app, with no flow definitions or environment
-  variables; its catalog still has each flow's `call` line. Either way, the
-  script warns when a formula calls a flow that isn't added to the app. Tell
-  the user; they add it in Studio under Data > Add data > Power Automate.
+- **Audit or review**: run the checker on the export itself
+  (`check_canvas_yaml.py app.msapp`); nothing is kept.
+- **Keep or edit the source**: ask where to put it (unless the user said) and
+  whether to move the named formulas into `App Formulas.fx`, then run
+  `python3 -I <skill>/scripts/extract_msapp.py SOURCE --out DIR [--split-formulas]`.
+  Offer `--flows` when the app calls flows and the export is a solution. Don't
+  pass `--force` without the user's say-so.
 
-Start with the extracted folder's `export-summary.md`. It says which export and
-solution version the files came from, when the app was last saved in Studio,
-the screen size (use it for "Target device" above), where everything is, and
-any warnings, such as a flow called but not added to the app, or errors Studio
-saved with the app. Pass the warnings on to the user. If the project keeps no
-Markdown in its app folder (check its CLAUDE.md or contributing notes), pass
-`--summary PATH` to put the summary elsewhere, such as `docs/`, or
-`--no-summary`. The summary is regenerated on each extraction, so it is never
-named `README.md`.
-
-The folder also has a `data-catalog.json` unless `--no-catalog` was passed.
-Before writing a formula that names a table, column, choice, flow or
-connector, look it up there and use its `name` exactly: that's the name Power
-Apps shows, which can differ from the internal name and can be
-disambiguated, such as `Name (SettingName)`. For a flow, copy the shape of its
-`call` line. Required inputs are positional, in the order listed, and any
-optional ones go in one record as the last argument, as in
-`UploadProjectFile.Run(ProjectID, EstimateID, {file: {name: f.Name, contentBytes: f.Value}})`.
-What the flow returns is a record, such as `PowerAppsToCSV.Run(json).linkoutput`.
-To find out what a flow does with its inputs, read its file in `flows/`.
-
-`References/`, `Properties.json` and `Header.json` are Studio's own files from
-the `.msapp`, copied unchanged and one file each, as Studio keeps them.
-`--no-studio-files` leaves them out. Read `data-catalog.json` rather than
-`References/DataSources.json`, which is long and nests JSON inside strings.
-Open the others only when needed: `ModernThemes.json` for the app's custom
-theme, `Templates.json` for the control versions in use, and `Resources.json`
-for the image and media names formulas can use. Don't edit them: they
-record the export, and nothing puts them back into the app.
-
-The script writes into a fresh folder only. It doesn't merge an export into a
-folder that already holds the app's source; for that, the user needs their own
-sync step that compares files and keeps local edits.
+In the extracted folder, read `export-summary.md` first and pass its warnings
+on to the user. Before naming a table, column, choice or flow in a formula,
+look it up in `data-catalog.json` and use its `name` exactly. To call a flow,
+copy its `call` line. Options, the files written, and where the summary goes:
+`references/exports.md`.
 
 ## YAML rules that fail on paste
 
@@ -255,6 +214,7 @@ Open one when the task matches.
 | `updates-2026.md` | Using or updating any modern control: renames, removed properties, behavior changes |
 | `yaml-structure.md` | File layout, top-level keys, component `CustomProperties`, data sources |
 | `studio-errors.md` | Studio rejects pasted YAML, or the checker reports a PA code |
+| `exports.md` | Extracting an `.msapp` or solution: options, files written, calling flows |
 | `gallery.md`, `card.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
 | `responsive-layout.md`, `layout-pitfalls.md` | Sizing, wrapping, scrolling, clipped or overlapping content |
 | `theming.md` | `App.Theme`, colors, fonts, themes in components |
