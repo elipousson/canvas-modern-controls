@@ -256,3 +256,44 @@ def test_borderradius_ok_on_card_but_not_elsewhere(tmp_path):
     assert not any("BorderRadius" in m for m in messages(card, "problem"))
     other = run(tmp_path, one("- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      BorderRadius: =8"))
     assert any("BorderRadius" in m for m in messages(other, "problem"))
+
+
+def test_new_interactive_controls_need_a_label(tmp_path):
+    f = run(tmp_path, one(
+        "- nav_A:\n    Control: ModernBreadcrumb@1.7.1\n"
+        "- avg_A:\n    Control: ModernAvatarGroup@1.3.1\n"
+        "- rte_A:\n    Control: RichTextEditor@2.7.1\n"
+        "- gal_A:\n    Control: ModernCardGallery@1.1.0\n"
+        "- per_A:\n    Control: ModernPersona@1.2.2\n"
+        "- crd_A:\n    Control: ModernMetricCard@1.2.0"))
+    labels = [m for m in messages(f, "a11y") if "accessible label" in m]
+    assert len(labels) == 4
+    assert not any("per_A" in m or "crd_A" in m for m in labels)
+    assert not messages(f, "problem") and not messages(f, "note")
+
+
+def test_avatar_group_presence_is_a_string(tmp_path):
+    f = run(tmp_path, one(
+        "- avg_A:\n    Control: ModernAvatarGroup@1.3.1\n    Properties:\n"
+        "      AccessibleLabel: =\"Team\"\n      ItemPresence: =PresenceBadge.Available\n"
+        "- per_A:\n    Control: ModernPersona@1.2.2\n    Properties:\n      Presence: =PresenceBadge.Available"))
+    p = messages(f, "problem")
+    assert len(p) == 1 and "ItemPresence" in p[0]
+
+
+def test_spinner_appearance_enum(tmp_path):
+    f = run(tmp_path, one(
+        "- spn_A:\n    Control: ModernSpinner@1.1.0\n    Properties:\n      Appearance: =SpinnerAppearance.Inverted\n"
+        "- spn_B:\n    Control: ModernSpinner@1.1.0\n    Properties:\n      Appearance: =SpinnerAppearance.Secondary"))
+    p = messages(f, "problem")
+    assert len(p) == 1 and "SpinnerAppearance.Secondary" in p[0]
+
+
+def test_modern_form_variant_is_not_classic(tmp_path):
+    f = run(tmp_path, one(
+        "- frm_A:\n    Control: Form@2.4.4\n    Variant: Modern\n    Layout: Vertical\n    Children:\n"
+        "      - crd_A:\n          Control: TypedDataCard@1.0.8\n          Variant: ModernTextualEdit\n"
+        "- frm_B:\n    Control: Form@2.4.4\n    Layout: Vertical\n    Children:\n"
+        "      - crd_B:\n          Control: TypedDataCard@1.0.8\n          Variant: ClassicTextualEdit"))
+    p = messages(f, "problem")
+    assert len(p) == 2 and all("frm_B" in m or "crd_B" in m for m in p)

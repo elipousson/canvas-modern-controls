@@ -12,11 +12,13 @@ extract_msapp.py instead.
 
 Findings have one of four severities. Only "problem" makes the exit status 1:
 
-  problem  classic controls; pre-2026 property names on modern controls;
+  problem  classic controls (a Form@/TypedDataCard@ with a Modern* Variant is
+           the modern form and passes); pre-2026 property names on modern controls;
            properties Studio rejects (PA2108); Layout* on ManualLayout
            containers; Input/Event custom properties without a Default
            (PA2231); UpdateContext/loc* in components; self-referencing
-           properties; non-record Default on tab lists/dropdowns; invalid
+           properties; non-record Default on tab lists/dropdowns; PresenceBadge
+           in an avatar group's ItemPresence; invalid
            FluentIcon names; ' #' in a plain formula; YAML syntax (PA1001);
            with --schema, structure that breaks Microsoft's pa.schema.yaml.
   note     previous versions of modern controls (Text@0.0.x, ...). Still
@@ -68,6 +70,10 @@ class Finding(NamedTuple):
 # Truly classic controls: always a problem. Header@ and Table@/TableDataField@
 # are modern (Microsoft Learn), so they are deliberately absent.
 CLASSIC = re.compile(r"^(Label|Rectangle|Form|TypedDataCard|Attachments|Classic/.*)@")
+# The modern form is the same Form@/TypedDataCard@ with a Modern* Variant
+# (Studio 2026-12: Form@2.4.4 Variant Modern, TypedDataCard@1.0.8 Variant
+# ModernTextualEdit / ModernDateEdit, with ModernText / ModernTextInput children).
+MODERN_VARIANT_OK = re.compile(r"^(Form|TypedDataCard)@")
 # Classic children Studio puts in a new gallery. Image@ is allowed: real pictures are fine.
 GALLERY_CLASSIC = re.compile(r"^(Label|Rectangle|Classic/.*)@")
 # Pre-2026 versions of modern controls: still work, Studio offers "Update".
@@ -91,6 +97,7 @@ LAYOUT_PROPS = re.compile(
 # Enum values confirmed in Studio's autocomplete (add more once verified).
 KNOWN_ENUMS = {
     "TabListAppearance": {"FilledCircular", "Subtle", "SubtleCircular", "Transparent"},
+    "SpinnerAppearance": {"Inverted", "Primary"},
 }
 NONEXISTENT_ENUMS = ("TabListAlignment",)  # in Microsoft's docs, not in Studio
 ICON_CONTROLS = ("ModernButton", "ModernIcon", "ModernDataGridColumn")
@@ -106,14 +113,16 @@ INTERACTIVE = frozenset({
     "ModernNumberInput", "ModernDatePicker", "ModernCheckbox", "ModernToggle",
     "ModernSwitch", "ModernRadio", "ModernSlider", "ModernRating",
     "ModernInformationButton", "ModernText", "ModernBadge", "ModernAttachments",
-    "ModernTabList", "ModernDataGrid", "Toolbar", "Table", "Gallery",
+    "ModernTabList", "ModernDataGrid", "ModernCardGallery", "ModernBreadcrumb",
+    "ModernAvatarGroup",
+    "RichTextEditor", "Toolbar", "Table", "Gallery",
     "TextInput", "ComboBox", "DatePicker", "NumberInput", "Button",
     "Classic/Button", "Classic/TextInput", "Classic/Dropdown", "Classic/ComboBox",
     "Classic/CheckBox", "Classic/Toggle", "Classic/Slider", "Classic/Rating",
     "Classic/DatePicker", "Classic/Radio", "Classic/Timer",
 })  # Timer has no AccessibleLabel (PA2108), so it is not listed.
 # Containers that are focusable as a whole; being out of the tab order is not a defect.
-TAB_EXEMPT = frozenset({"Gallery", "Table", "ModernDataGrid"})
+TAB_EXEMPT = frozenset({"Gallery", "Table", "ModernDataGrid", "ModernCardGallery"})
 # Pictures and icons are decorative (hidden from screen readers) unless they act as buttons.
 PICTURE = frozenset({"Image", "ModernIcon", "ModernAvatar", "Classic/Icon"})
 FOCUS_THICKNESS = ("FocusedBorderThickness", "FocusBorderThickness")
@@ -266,7 +275,7 @@ def check_control(name: str, node, in_component: bool, gallery_depth: int,
     where = f"{name} ({ctl})"
     is_modern = ctl.startswith(("Modern", "Toolbar"))
 
-    if CLASSIC.match(ctl):
+    if CLASSIC.match(ctl) and not (MODERN_VARIANT_OK.match(ctl) and variant.startswith("Modern")):
         yield Finding(line, PROBLEM, f"{where}: classic control; see SKILL.md 'Never write these'")
     elif PREVIOUS_VERSION.match(ctl):
         yield Finding(line, NOTE, f"{where}: previous version of a modern control; update in Studio after reading its update guide (references/updates-2026.md)")
@@ -309,6 +318,8 @@ def check_property(where: str, ctl: str, variant: str, is_modern: bool,
         yield Finding(pl, PROBLEM, f"{where}: {key} references itself (circular)")
     if in_component and re.search(r"\bUpdateContext\b|\bloc[A-Z]\w*", text):
         yield Finding(pl, PROBLEM, f"{where}: UpdateContext/loc* not allowed in a component")
+    if ctl.startswith("ModernAvatarGroup") and key == "ItemPresence" and "PresenceBadge." in text:
+        yield Finding(pl, PROBLEM, f'{where}: ItemPresence takes a string such as "available", not PresenceBadge (references/people.md)')
     if ctl.startswith(RECORD_DEFAULT_CONTROLS) and key == "Default":
         # A plain string or bare identifier is not a record from Items.
         if re.fullmatch(r'=\s*("[^"]*"|\w+)\s*', text):

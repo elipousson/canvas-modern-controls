@@ -1,6 +1,8 @@
 # Gallery: keep the container, replace the children
 
-There is no modern Gallery. `Gallery@2.15.0` is still the right control (it is
+The only modern gallery is `ModernCardGallery` (preview, `card-gallery.md`), which
+has fixed card slots and no template. For anything else `Gallery@2.15.0` is still
+the right control (it is
 what Studio inserts), but a gallery added with default settings comes with
 **classic** children. See `screens/GalleryLayouts.yml`,
 which is Studio's default output for three layouts (classic children kept on
@@ -25,7 +27,7 @@ When generating a gallery:
    `Classic/Icon`, or `Rectangle`; keep `Image` only for a real picture.
 3. Put modern controls in the template: usually a single `GroupContainer@1.5.0`
    (AutoLayout) holding `ModernText` / `ModernBadge` / `ModernButton` /
-   `ModernAvatar`. Use the container's `Fill` and `BorderColor` instead of a
+   `ModernAvatar` / `ModernPersona` (see `people.md`). Use the container's `Fill` and `BorderColor` instead of a
    `Rectangle`.
 4. For a flexible-height gallery, end the template container with a 1px
    "auto height" container and set the card's `Height` from its `Y`

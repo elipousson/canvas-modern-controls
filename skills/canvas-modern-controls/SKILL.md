@@ -1,6 +1,6 @@
 ---
 name: canvas-modern-controls
-description: Use before writing, editing, reviewing or debugging Power Apps canvas app source (.pa.yaml, screen or component .yml, App Formulas .fx) or an exported .msapp or solution .zip, even for a one-control tweak or "add a screen". Keeps controls modern (no Label@, Form@, Classic/*, Rectangle@ or pre-2026 versions) and covers Studio paste errors (PA1001, PA2108, PA2231), the Accessibility checker, galleries, grids, forms, navigation, themes, Fluent icons and responsive layout. Works offline; pairs with the canvas-apps plugin. Not for Power Automate, SharePoint lists, or Power Fx without canvas YAML.
+description: Use before writing, editing, reviewing or debugging Power Apps canvas app source (.pa.yaml, screen or component .yml, App Formulas .fx) or an exported .msapp or solution .zip, even for a one-control tweak or "add a screen". Keeps controls modern (no Label@, classic Form@, Classic/*, Rectangle@ or pre-2026 versions) and covers Studio paste errors (PA1001, PA2108, PA2231), the Accessibility checker, galleries, grids, forms, navigation, themes, Fluent icons and responsive layout. Works offline; pairs with the canvas-apps plugin. Not for Power Automate, SharePoint lists, or Power Fx without canvas YAML.
 ---
 
 # Canvas App YAML: modern controls only
@@ -83,17 +83,24 @@ More errors and fixes: `references/studio-errors.md`.
 | `Classic/Icon@` | `ModernIcon@1.1.1` (or icon-only `ModernButton`) |
 | `Rectangle@` | `GroupContainer@1.5.0` with `Fill` / border |
 | `Image@` as an avatar | `ModernAvatar@1.1.0` |
-| `Form@` + `TypedDataCard@` | `ModernForm`, or labelled-input components |
+| Classic `Form@` + `TypedDataCard@` (no `Variant`) | The modern form (`Form@2.4.4` with `Variant: Modern`), or labelled-input components |
 | Hand-built tabs / info tiles | `ModernTabList@1.0.2` / `ModernCard@1.3.0` |
+| Hand-built KPI tile | `ModernMetricCard@1.2.0` (preview) |
+| A gallery of plain title/subtitle/image tiles | `ModernCardGallery@1.1.0` (preview), else `Gallery@2.15.0` with a modern template |
+| "Loading..." text or an animated GIF | `ModernSpinner@1.1.0` |
+| Buttons or links strung into a breadcrumb trail | `ModernBreadcrumb@1.7.1` (preview) |
+| Avatar + name text in a container / a row of avatars | `ModernPersona@1.2.2` / `ModernAvatarGroup@1.3.1` (preview) |
 
 Two kinds of old control are handled differently:
 
-- **Classic** (`Label@`, `Form@`, `TypedDataCard@`, `Attachments@`, `Classic/*`, `Rectangle@`): never write; the checker reports a problem.
+- **Classic** (`Label@`, `Form@` / `TypedDataCard@` without a `Modern*` `Variant`, `Attachments@`, `Classic/*`, `Rectangle@`): never write; the checker reports a problem. There is no `ModernForm` control: the modern form is `Form@2.4.4` with `Variant: Modern` and `TypedDataCard@1.0.8` cards with `Variant: ModernTextualEdit` / `ModernDateEdit` (see `replacements.md`).
 - **Previous version of a modern control** (`Text@0.0.x`, `Button@0.0.x`, `TextInput@`, `ComboBox@`, `DatePicker@`, `Badge@`, `NumberInput@`, `Progress@`): still works. Don't write new ones, leave existing ones alone unless asked, and update them in Studio after reading the update guide (`references/updates-2026.md` lists behavior changes: Text Input `OnChange` fires on blur; Combo Box `SelectMultiple` defaults to `true`).
-- **Looks old, is modern** (don't "fix"): `Header@0.0.44`, `Table@1.0.278` + `TableDataField@1.5.0`, `Toolbar@2.0.5`, `Gallery@2.15.0`. `Image@2.2.3` is fine for real pictures. Details in `references/replacements.md`.
+- **Looks old, is modern** (don't "fix"): `Header@0.0.44`, `Table@1.0.278` + `TableDataField@1.5.0`, `Toolbar@2.0.5`, `Gallery@2.15.0`. `Image@2.2.3` is fine for real pictures, and `RichTextEditor@2.7.1` for formatted (HTML) text: neither has a modern version. Details in `references/replacements.md`.
 
 Property names: `Color`, `Size`, `Italic`, `Underline`, `FontWeight`, `RadiusTopLeft` (+3 corners) on most modern controls; never the old `FontColor`, `FontSize`, `Weight`, or Badge `ThemeColor` (use `Intent`). Names differ per control: `ModernCard` has a single `BorderRadius` (no `Radius*`) and `TitleColor`/`TitleSize`; `ModernBadge` text is `Content`. Check `describe_control` or the control's reference before carrying a property over from another control. `ModernTextInput` uses `Placeholder`, `ModernNumberInput` uses `HintText`.
 Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it.
+
+**Preview controls** (Card Gallery, Metric Card, Breadcrumb, Persona, Avatar Group, Attachments) aren't meant for production apps. Use them when the user asks or the app already does; otherwise offer the preview control and the stable alternative from `replacements.md`. Never add a Copilot answer control: Microsoft stopped allowing it in new apps on 2026-02-02.
 
 **Enum names.** Don't build an enum type name from the control name; the same property name can use different enums (`Appearance` is `ButtonAppearance` on a button, `BadgeAppearance` on a badge and plain `Appearance` on inputs). Use the names and members this skill documents (`ButtonAppearance`, `BadgeIntent`, `TabListAppearance`, ...). For anything it doesn't cover, copy the `Enum name:` line from `describe_control` or Studio's autocomplete. Quote a name that contains a dot or space (`='ButtonCanvas.Appearance'.Primary`) and a member that isn't a simple identifier (`=DecimalPrecision.'2'`).
 
@@ -195,14 +202,19 @@ convention, keep it.
 Prefixes: `btn` button, `chk` check box, `cmb` combo box, `con` container, `dte` date
 picker, `frm` form, `gal` gallery, `grp` group, `ico` icon, `img` image, `lbl` text/label,
 `rad` radio, `tbl` table, `txt` text input, `tgl` toggle, `tmr` timer. Modern controls
-without a prefix use the nearest one (number input `txt`, information button `btn`).
+without a prefix use the nearest one (number input `txt`, information button `btn`,
+metric card `crd`); this skill's examples also use `nav` breadcrumb, `per` persona,
+`avg` avatar group and `rte` rich text editor.
 Inside a component, variables can't be `loc*` (see `studio-errors.md`); use `Set`.
 
 ## Galleries
 
-There is no modern Gallery. Use `Gallery@2.15.0`, delete the classic children
-Studio adds (`Label@`, `Classic/Icon@`, `Rectangle@`), and rebuild the template as a
-`GroupContainer@1.5.0` of `Modern*` controls. See `references/gallery.md`.
+For anything beyond a plain tile view, use `Gallery@2.15.0`, delete the classic
+children Studio adds (`Label@`, `Classic/Icon@`, `Rectangle@`), and rebuild the
+template as a `GroupContainer@1.5.0` of `Modern*` controls. See `references/gallery.md`.
+`ModernCardGallery@1.1.0` (preview) is a modern gallery of fixed-layout cards with
+selection and grouping, but no template: no child controls, and every card has the
+same height. See `references/card-gallery.md`.
 
 ## References
 
@@ -215,7 +227,8 @@ Open one when the task matches.
 | `yaml-structure.md` | File layout, top-level keys, component `CustomProperties`, data sources |
 | `studio-errors.md` | Studio rejects pasted YAML, or the checker reports a PA code |
 | `exports.md` | Extracting an `.msapp` or solution: options, files written, calling flows |
-| `gallery.md`, `card.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
+| `gallery.md`, `card-gallery.md`, `card.md`, `metric-card.md`, `breadcrumb.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `rich-text-editor.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
+| `people.md` | Showing people: choosing `ModernAvatar`, `ModernPersona` or `ModernAvatarGroup` |
 | `responsive-layout.md`, `layout-pitfalls.md` | Sizing, wrapping, scrolling, clipped or overlapping content |
 | `theming.md` | `App.Theme`, colors, fonts, themes in components |
 | `accessibility.md` | Studio Accessibility checker issues |

@@ -33,7 +33,8 @@ photo plus the literal words "Subtitle" and "Description", and the photo takes m
 the height so the real value is clipped (unconfirmed here; `compile_canvas` won't flag
 it). Set every slot the card shows, give `Image` a real image or `=Blank()` as the
 screens do, and give the card enough `Height` for the image band plus the text. Don't use
-a card as a short KPI tile; use an AutoLayout `GroupContainer` instead.
+a card as a short KPI tile; use `ModernMetricCard` (preview, `metric-card.md`)
+or an AutoLayout `GroupContainer` instead.
 
 `ModernCard` has `OnSelect`; a `GroupContainer` does not (see `layout-pitfalls.md`).
 
