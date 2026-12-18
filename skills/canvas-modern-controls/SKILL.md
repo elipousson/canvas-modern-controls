@@ -1,6 +1,6 @@
 ---
 name: canvas-modern-controls
-description: Use before writing, editing, reviewing or debugging Power Apps canvas app source (.pa.yaml, screen or component .yml, App Formulas .fx) or an exported .msapp or solution .zip, even for a one-control tweak or "add a screen". Keeps controls modern (no Label@, Form@, Classic/*, Rectangle@ or pre-2026 versions) and covers Studio paste errors (PA1001, PA2108, PA2231), the Accessibility checker, galleries, grids, forms, navigation, themes, Fluent icons and responsive layout. Works offline; pairs with the canvas-apps plugin. Not for Power Automate, SharePoint lists, or Power Fx without canvas YAML.
+description: Use before writing, editing, reviewing or debugging Power Apps canvas app source (.pa.yaml, screen or component .yml, App Formulas .fx) or an exported .msapp or solution .zip, even for a one-control tweak or "add a screen". Keeps controls modern (no Label@, classic Form@, Classic/*, Rectangle@ or pre-2026 versions) and covers Studio paste errors (PA1001, PA2108, PA2231), the Accessibility checker, galleries, grids, forms, navigation, themes, Fluent icons and responsive layout. Works offline; pairs with the canvas-apps plugin. Not for Power Automate, SharePoint lists, or Power Fx without canvas YAML.
 ---
 
 # Canvas App YAML: modern controls only
@@ -74,34 +74,46 @@ More errors and fixes: `references/studio-errors.md`.
 
 | Don't write | Write |
 |---|---|
-| `Text@`, `Label@` | `ModernText@1.0.0` |
+| `Text@`, `Label@` | `ModernText@1.0.2` |
 | `Button@` | `ModernButton@1.0.0` |
 | `Badge@` | `ModernBadge@1.0.0` |
-| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.2`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.2` |
+| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.4`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.2` |
 | `Attachments@` | `ModernAttachments@1.3.0` (preview) |
 | `Progress@` | `ModernProgressBar@1.0.0` |
 | `Classic/Icon@` | `ModernIcon@1.1.1` (or icon-only `ModernButton`) |
 | `Rectangle@` | `GroupContainer@1.5.0` with `Fill` / border |
 | `Image@` as an avatar | `ModernAvatar@1.1.0` |
-| `Form@` + `TypedDataCard@` | `ModernForm`, or labelled-input components |
+| Classic `Form@` + `TypedDataCard@` (no `Variant`) | The modern form (`Form@2.4.4` with `Variant: Modern`), or labelled-input components |
 | Hand-built tabs / info tiles | `ModernTabList@1.0.2` / `ModernCard@1.3.0` |
+| Hand-built KPI tile | `ModernMetricCard@1.2.0` (preview) |
+| A gallery of plain title/subtitle/image tiles | `ModernCardGallery@1.1.0` (preview), else `Gallery@2.15.0` with a modern template |
+| "Loading..." text or an animated GIF | `ModernSpinner@1.1.0` |
+| Buttons or links strung into a breadcrumb trail | `ModernBreadcrumb@1.7.1` (preview) |
+| Avatar + name text in a container / a row of avatars | `ModernPersona@1.2.2` / `ModernAvatarGroup@1.3.1` (preview) |
 
 Two kinds of old control are handled differently:
 
-- **Classic** (`Label@`, `Form@`, `TypedDataCard@`, `Attachments@`, `Classic/*`, `Rectangle@`): never write; the checker reports a problem.
+- **Classic** (`Label@`, `Form@` / `TypedDataCard@` without a `Modern*` `Variant`, `Attachments@`, `Classic/*`, `Rectangle@`): never write; the checker reports a problem. There is no `ModernForm` control: the modern form is `Form@2.4.4` with `Variant: Modern` and `TypedDataCard@1.0.8` cards with `Variant: ModernTextualEdit` / `ModernDateEdit` (see `replacements.md`).
 - **Previous version of a modern control** (`Text@0.0.x`, `Button@0.0.x`, `TextInput@`, `ComboBox@`, `DatePicker@`, `Badge@`, `NumberInput@`, `Progress@`): still works. Don't write new ones, leave existing ones alone unless asked, and update them in Studio after reading the update guide (`references/updates-2026.md` lists behavior changes: Text Input `OnChange` fires on blur; Combo Box `SelectMultiple` defaults to `true`).
-- **Looks old, is modern** (don't "fix"): `Header@0.0.44`, `Table@1.0.278` + `TableDataField@1.5.0`, `Toolbar@2.0.5`, `Gallery@2.15.0`. `Image@2.2.3` is fine for real pictures. Details in `references/replacements.md`.
+- **Creator Kit code components** (`Control: CodeComponent`, `ComponentName: cat_PowerCAT.*`): some (Breadcrumb, Card, Persona, Spinner, ...) now have a modern equivalent, sometimes with the same name in Studio's insert pane; the checker warns. Use the modern control in new work. See `replacements.md`.
+- **Looks old, is modern** (don't "fix"): `Header@0.0.44`, `Table@1.0.278` + `TableDataField@1.5.0`, `Toolbar@2.0.5`, `Gallery@2.15.0`. `Image@2.2.3` is fine for real pictures, and `RichTextEditor@2.7.1` for formatted (HTML) text: neither has a modern version. Details in `references/replacements.md`.
 
 Property names: `Color`, `Size`, `Italic`, `Underline`, `FontWeight`, `RadiusTopLeft` (+3 corners) on most modern controls; never the old `FontColor`, `FontSize`, `Weight`, or Badge `ThemeColor` (use `Intent`). Names differ per control: `ModernCard` has a single `BorderRadius` (no `Radius*`) and `TitleColor`/`TitleSize`; `ModernBadge` text is `Content`. Check `describe_control` or the control's reference before carrying a property over from another control. `ModernTextInput` uses `Placeholder`, `ModernNumberInput` uses `HintText`.
 Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it.
 
+**Preview controls** (Card Gallery, Metric Card, Breadcrumb, Persona, Avatar Group, Attachments) aren't meant for production apps. Use them when the user asks or the app already does; otherwise offer the preview control and the stable alternative from `replacements.md`. Never add a Copilot answer control: Microsoft stopped allowing it in new apps on 2026-02-02.
+
 **Enum names.** Don't build an enum type name from the control name; the same property name can use different enums (`Appearance` is `ButtonAppearance` on a button, `BadgeAppearance` on a badge and plain `Appearance` on inputs). Use the names and members this skill documents (`ButtonAppearance`, `BadgeIntent`, `TabListAppearance`, ...). For anything it doesn't cover, copy the `Enum name:` line from `describe_control` or Studio's autocomplete. Quote a name that contains a dot or space (`='ButtonCanvas.Appearance'.Primary`) and a member that isn't a simple identifier (`=DecimalPrecision.'2'`).
 
-**Which version wins.** The versions pinned in this skill are an offline fallback. In this order:
+**Which version wins.** The versions pinned in this skill are an offline fallback; the newest version known for each control, and whether moving to it is safe, is in `references/control-versions.json`. In this order:
 
 1. When a Canvas Authoring session is connected, copy `Control:` (and any `Variant` or component keywords) exactly from `describe_control`. Don't add, drop or change an `@version` by hand: every instance of a control type must use the same version, and a mismatch makes Studio bind the older template and report valid properties as unknown (for example "Unknown property 'Color' for control type 'Text'").
-2. In an existing app, match the version the app already uses for that control type.
-3. Otherwise use the version in this skill, and say it wasn't checked against Studio.
+2. In an existing app, use the version the app already has for each control type, **looked up before writing**, not fixed afterwards: run `check_canvas_yaml.py --versions <app folder or export>` (or read the `Control:` lines of the app's files) and write at those versions, even where this skill shows a newer one. Then check the new YAML with `--app <app>`, which reports any other version as a problem. A control type the app doesn't have yet takes the newest version.
+3. Otherwise (a new app, a standalone snippet) use the versions this skill shows, which are what Studio inserts (`control-versions.json` says where each came from).
+
+**An app's `Templates.json` beats this skill's tables.** An export (`.msapp` or solution `.zip`) holds `References/Templates.json`: one template per control type the app uses, with its version and every property, its type and whether it's an output. When you have one (the export, or a folder from `extract_msapp.py`), its versions are the app's versions, and the checker uses it: the checker finds it automatically, or pass `--templates`, and with a solution holding several apps, `--app <export> --app-name <name>`. It doesn't cover controls the app doesn't use yet, behavior, layout or accessibility; for those the references still apply.
+
+To move an app to a newer version, update the control in Studio (it updates every instance and migrates properties) and sync the files. `scripts/control_versions.py --upgrade NAME PATH` (dry run unless `--write`) rewrites the version in every file at once; use it for YAML that isn't in an app yet or to catch files up after Studio, never in place of the Studio update. It refuses a move the list marks `renames`. When Studio inserts a newer version than the list has, update `control-versions.json`.
 
 ## Sample screen
 
@@ -121,7 +133,7 @@ Screens:
             PaddingRight: =16
           Children:
             - lbl_Title_EditRequest:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   Text: ="Edit request"
                   AccessibleLabel: =Self.Text
@@ -133,12 +145,12 @@ Screens:
                   LayoutGap: =4
                 Children:
                   - lbl_Name_EditRequest:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         Text: ="Request name"
                         AccessibleLabel: =Self.Text
                   - txt_Name_EditRequest:
-                      Control: ModernTextInput@1.1.2
+                      Control: ModernTextInput@1.1.4
                       Properties:
                         Default: =gblRequest.Title
                         Placeholder: ="Enter a name"
@@ -151,7 +163,7 @@ Screens:
                   LayoutGap: =4
                 Children:
                   - lbl_Status_EditRequest:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         Text: ="Status"
                         AccessibleLabel: =Self.Text
@@ -195,14 +207,19 @@ convention, keep it.
 Prefixes: `btn` button, `chk` check box, `cmb` combo box, `con` container, `dte` date
 picker, `frm` form, `gal` gallery, `grp` group, `ico` icon, `img` image, `lbl` text/label,
 `rad` radio, `tbl` table, `txt` text input, `tgl` toggle, `tmr` timer. Modern controls
-without a prefix use the nearest one (number input `txt`, information button `btn`).
+without a prefix use the nearest one (number input `txt`, information button `btn`,
+metric card `crd`); this skill's examples also use `nav` breadcrumb, `per` persona,
+`avg` avatar group and `rte` rich text editor.
 Inside a component, variables can't be `loc*` (see `studio-errors.md`); use `Set`.
 
 ## Galleries
 
-There is no modern Gallery. Use `Gallery@2.15.0`, delete the classic children
-Studio adds (`Label@`, `Classic/Icon@`, `Rectangle@`), and rebuild the template as a
-`GroupContainer@1.5.0` of `Modern*` controls. See `references/gallery.md`.
+For anything beyond a plain tile view, use `Gallery@2.15.0`, delete the classic
+children Studio adds (`Label@`, `Classic/Icon@`, `Rectangle@`), and rebuild the
+template as a `GroupContainer@1.5.0` of `Modern*` controls. See `references/gallery.md`.
+`ModernCardGallery@1.1.0` (preview) is a modern gallery of fixed-layout cards with
+selection and grouping, but no template: no child controls, and every card has the
+same height. See `references/card-gallery.md`.
 
 ## References
 
@@ -215,7 +232,8 @@ Open one when the task matches.
 | `yaml-structure.md` | File layout, top-level keys, component `CustomProperties`, data sources |
 | `studio-errors.md` | Studio rejects pasted YAML, or the checker reports a PA code |
 | `exports.md` | Extracting an `.msapp` or solution: options, files written, calling flows |
-| `gallery.md`, `card.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
+| `gallery.md`, `card-gallery.md`, `card.md`, `metric-card.md`, `breadcrumb.md`, `toolbar.md`, `progress-bar.md`, `attachments.md`, `rich-text-editor.md`, `data-grid.md`, `charts.md` | Adding that control (`charts.md` covers the classic chart controls) |
+| `people.md` | Showing people: choosing `ModernAvatar`, `ModernPersona` or `ModernAvatarGroup` |
 | `responsive-layout.md`, `layout-pitfalls.md` | Sizing, wrapping, scrolling, clipped or overlapping content |
 | `theming.md` | `App.Theme`, colors, fonts, themes in components |
 | `accessibility.md` | Studio Accessibility checker issues |
@@ -225,7 +243,7 @@ Open one when the task matches.
 
 ## Before handing back YAML
 
-1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files, folders, .msapp or solution .zip>` (needs `pyyaml` and, for `--schema`, `jsonschema`). Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
+1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files, folders, .msapp or solution .zip>` (needs `pyyaml` and, for `--schema`, `jsonschema`); for new YAML going into an existing app, add `--app <app folder or export>`. Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
 2. Colors come from `App.Theme.Colors` or a named color, not new `RGBA(...)`.
 3. Don't copy patterns from older files that still use classic controls.
 4. If a Canvas Authoring session is connected, run `compile_canvas` and use `describe_control` for controls not covered here. If not, say the YAML was only checked for syntax and the skill's rules.

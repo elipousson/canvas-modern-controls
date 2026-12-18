@@ -220,7 +220,8 @@ def test_checker_reads_every_app_in_solution(solution, capsys):
     assert checker.main([str(solution)]) == 1
     out = capsys.readouterr().out
     assert "dop_projectappstaging_b2/Home.pa.yaml:5:" in out
-    assert "dop_projectapp_a1/Home.pa.yaml" not in out
+    # The clean app has no problems; only the "newer version known" note.
+    assert not [l for l in out.splitlines() if l.startswith("dop_projectapp_a1/") and ": note: " not in l]
     assert "6 file(s) checked" in out
 
 
@@ -686,3 +687,12 @@ def test_export_closes_and_read_functions_still_take_a_path(full_solution):
         [app] = ex.list_apps(export)
         assert ex.read_src(export, app) == ex.read_src(full_solution, app)
     assert export.zip.fp is None  # closed on exit
+
+
+def test_app_with_several_apps_needs_app_name(solution, tmp_path, capsys):
+    new = tmp_path / "new.yml"
+    new.write_text("Screens:\n  S:\n    Children:\n      - t_A:\n          Control: ModernText@1.0.0\n", encoding="utf-8")
+    assert checker.main(["--app", str(solution), str(new)]) == 2
+    assert "pick one with --app-name (dop_projectapp_a1, dop_projectappstaging_b2)" in capsys.readouterr().err
+    assert checker.main(["--no-a11y", "--app", str(solution), "--app-name", "staging", str(new)]) == 0
+    assert checker.main(["--app", str(solution), "--app-name", "projectapp", str(new)]) == 2  # matches both

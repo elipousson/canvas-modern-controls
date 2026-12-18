@@ -4,7 +4,7 @@ Screens:
       LoadingSpinnerColor: =RGBA(56, 96, 178, 1)
     Children:
       - CaptionVertical:
-          Control: ModernText@1.0.0
+          Control: ModernText@1.0.2
           Properties:
             AccessibleLabel: =Self.Text
             FontWeight: =FontWeight.Semibold
@@ -123,7 +123,7 @@ Screens:
                   Visible: =ThisItem.IsSelected
                   Width: =4
       - CaptionHorizontal:
-          Control: ModernText@1.0.0
+          Control: ModernText@1.0.2
           Properties:
             AccessibleLabel: =Self.Text
             FontWeight: =FontWeight.Semibold
@@ -206,7 +206,7 @@ Screens:
                   X: =Title2.X
                   Y: =Title2.Y + Title2.Height + 8
       - CaptionFlexibleHeight:
-          Control: ModernText@1.0.0
+          Control: ModernText@1.0.2
           Properties:
             AccessibleLabel: =Self.Text
             FontWeight: =FontWeight.Semibold

@@ -46,7 +46,7 @@ ComponentDefinitions:
       Value: =txt_Value_cmp_LabelledInput.Text
     Children:
       - txt_Value_cmp_LabelledInput:
-          Control: ModernTextInput@1.1.2
+          Control: ModernTextInput@1.1.4
           Properties:
             AccessibleLabel: ="Value"
 ```

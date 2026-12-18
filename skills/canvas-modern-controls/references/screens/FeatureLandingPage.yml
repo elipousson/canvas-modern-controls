@@ -47,7 +47,7 @@ Screens:
                         Width: =Parent.Width
                       Children:
                         - AppTitle2:
-                            Control: ModernText@1.0.0
+                            Control: ModernText@1.0.2
                             Properties:
                               FillPortions: =If(App.Width < 640, 1, 0)
                               Font: =Font.'Segoe UI'
@@ -118,7 +118,7 @@ Screens:
                         LayoutMinWidth: =16
                         Width: =Parent.Width
             - NavDivider2:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   Fill: =RGBA(237, 237, 237, 1)
                   Height: =2
@@ -144,7 +144,7 @@ Screens:
                   PaddingTop: =40
                 Children:
                   - FeatureTitle1:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         AutoHeight: =true
                         FontWeight: =FontWeight.Bold
@@ -154,7 +154,7 @@ Screens:
                         Text: ="Watercolor Wonders"
                         Width: =Parent.Width - If(App.Width < 640, 32, 80)
                   - FeatureSubtitle1:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         AutoHeight: =true
                         Color: =RGBA(96, 94, 92, 1)
@@ -164,7 +164,7 @@ Screens:
                         Text: ="Discover the beauty of fluid colors and soft gradients. Perfect for beginners and seasoned artists who love the elegance of water-based art."
                         Width: =Parent.Width - If(App.Width < 640, 32, 80)
             - QuickHeader1:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   FontWeight: =FontWeight.Semibold
                   Height: =72
@@ -216,7 +216,7 @@ Screens:
                         Subtitle: ="Perfect for beginners and pros who love expressive, flowing art."
                         Title: ="Watercolor Wonders"
             - EventsHeader2:
-                Control: ModernText@1.0.0
+                Control: ModernText@1.0.2
                 Properties:
                   FontWeight: =FontWeight.Semibold
                   Height: =72
@@ -294,7 +294,7 @@ Screens:
                   PaddingTop: =40
                 Children:
                   - RecentFilesHeader2:
-                      Control: ModernText@1.0.0
+                      Control: ModernText@1.0.2
                       Properties:
                         FontWeight: =FontWeight.Semibold
                         Height: =40
@@ -328,7 +328,7 @@ Screens:
                               LayoutMinWidth: =16
                               Width: =If(App.Width < 640, Parent.Width, 420)
                         - RecentFilterSpacer2:
-                            Control: ModernText@1.0.0
+                            Control: ModernText@1.0.2
                             Properties:
                               FillPortions: =1
                               Height: =36
@@ -337,7 +337,7 @@ Screens:
                               Text: =""
                               Width: =0
                         - RecentSearchInput2:
-                            Control: ModernTextInput@1.1.2
+                            Control: ModernTextInput@1.1.4
                             Properties:
                               Height: =36
                               LayoutMinHeight: =16

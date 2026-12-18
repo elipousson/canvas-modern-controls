@@ -256,3 +256,171 @@ def test_borderradius_ok_on_card_but_not_elsewhere(tmp_path):
     assert not any("BorderRadius" in m for m in messages(card, "problem"))
     other = run(tmp_path, one("- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      BorderRadius: =8"))
     assert any("BorderRadius" in m for m in messages(other, "problem"))
+
+
+def test_new_interactive_controls_need_a_label(tmp_path):
+    f = run(tmp_path, one(
+        "- nav_A:\n    Control: ModernBreadcrumb@1.7.1\n"
+        "- avg_A:\n    Control: ModernAvatarGroup@1.3.1\n"
+        "- rte_A:\n    Control: RichTextEditor@2.7.1\n"
+        "- gal_A:\n    Control: ModernCardGallery@1.1.0\n"
+        "- per_A:\n    Control: ModernPersona@1.2.2\n"
+        "- crd_A:\n    Control: ModernMetricCard@1.2.0"))
+    labels = [m for m in messages(f, "a11y") if "accessible label" in m]
+    assert len(labels) == 4
+    assert not any("per_A" in m or "crd_A" in m for m in labels)
+    assert not messages(f, "problem") and not messages(f, "note")
+
+
+def test_avatar_group_presence_is_a_string(tmp_path):
+    f = run(tmp_path, one(
+        "- avg_A:\n    Control: ModernAvatarGroup@1.3.1\n    Properties:\n"
+        "      AccessibleLabel: =\"Team\"\n      ItemPresence: =PresenceBadge.Available\n"
+        "- per_A:\n    Control: ModernPersona@1.2.2\n    Properties:\n      Presence: =PresenceBadge.Available"))
+    p = messages(f, "problem")
+    assert len(p) == 1 and "ItemPresence" in p[0]
+
+
+def test_spinner_appearance_enum(tmp_path):
+    f = run(tmp_path, one(
+        "- spn_A:\n    Control: ModernSpinner@1.1.0\n    Properties:\n      Appearance: =SpinnerAppearance.Inverted\n"
+        "- spn_B:\n    Control: ModernSpinner@1.1.0\n    Properties:\n      Appearance: =SpinnerAppearance.Secondary"))
+    p = messages(f, "problem")
+    assert len(p) == 1 and "SpinnerAppearance.Secondary" in p[0]
+
+
+def test_modern_form_variant_is_not_classic(tmp_path):
+    f = run(tmp_path, one(
+        "- frm_A:\n    Control: Form@2.4.4\n    Variant: Modern\n    Layout: Vertical\n    Children:\n"
+        "      - crd_A:\n          Control: TypedDataCard@1.0.8\n          Variant: ModernTextualEdit\n"
+        "- frm_B:\n    Control: Form@2.4.4\n    Layout: Vertical\n    Children:\n"
+        "      - crd_B:\n          Control: TypedDataCard@1.0.8\n          Variant: ClassicTextualEdit"))
+    p = messages(f, "problem")
+    assert len(p) == 2 and all("frm_B" in m or "crd_B" in m for m in p)
+
+
+# --- control versions -----------------------------------------------------------
+cv_spec = importlib.util.spec_from_file_location("control_versions", SKILL / "scripts" / "control_versions.py")
+cv = importlib.util.module_from_spec(cv_spec)
+cv_spec.loader.exec_module(cv)
+
+
+def write_app(folder, *controls):
+    folder.mkdir(parents=True, exist_ok=True)
+    for i, c in enumerate(controls):
+        (folder / f"S{i}.pa.yaml").write_text(screen(c), encoding="utf-8")
+    return folder
+
+
+def test_versions_file_parses_and_is_sorted_sensibly():
+    known = cv.load_known()
+    assert known["ModernText"].latest == "1.0.2"
+    for name, k in known.items():
+        assert all(cv.vkey(v) < cv.vkey(k.latest) for v in k.older), name
+        assert set(k.older.values()) <= {cv.SAME, cv.UNCHECKED, cv.RENAMES}, name
+
+
+def test_scan_reads_quoted_and_commented_control_lines(tmp_path):
+    text = '- a:\n    Control: ModernText@1.0.0\n- b:\n    Control: "ModernButton@1.0.0"  # note\n'
+    uses = cv.scan_text(tmp_path / "x.yml", text)
+    assert [(u.name, u.version, u.line) for u in uses] == [("ModernText", "1.0.0", 2), ("ModernButton", "1.0.0", 4)]
+
+
+def test_mixed_versions_in_one_app_are_a_warning(tmp_path, capsys):
+    app = write_app(tmp_path / "app",
+                    "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"",
+                    "- t_B:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"",
+                    "- t_C:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\"")
+    assert checker.main([str(app)]) == 0  # Studio exports can mix versions: a warning
+    out = capsys.readouterr().out
+    assert "S2.pa.yaml:5: warn: ModernText@1.0.2, but this app mostly uses ModernText@1.0.0 (2x)" in out
+    assert "note: ModernText@1.0.0: @1.0.2 is the newest known" in out
+
+
+def test_separate_apps_are_not_compared(tmp_path, capsys):
+    a = write_app(tmp_path / "a", "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"")
+    b = write_app(tmp_path / "b", "- t_B:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\"")
+    assert checker.main(["--no-notes", str(a), str(b)]) == 0
+
+
+def test_snippet_must_match_the_app(tmp_path, capsys):
+    app = write_app(tmp_path / "app", "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"")
+    new = tmp_path / "new.yml"
+    new.write_text(screen("- t_N:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\""), encoding="utf-8")
+    assert checker.main(["--app", str(app), str(new)]) == 1
+    out = capsys.readouterr().out
+    assert "new.yml:5: ModernText@1.0.2, but the app uses ModernText@1.0.0" in out
+    assert "S0.pa.yaml" not in out  # the app itself isn't reported
+    assert "1 file(s) checked" in out
+
+
+def test_app_version_wins_even_when_the_snippet_uses_more(tmp_path, capsys):
+    app = write_app(tmp_path / "app", "- t_A:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\"")
+    new = tmp_path / "new.yml"
+    new.write_text(screen(*["- t_%s:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"" % n for n in "XYZ"]),
+                   encoding="utf-8")
+    assert checker.main(["--no-notes", "--app", str(app), str(new)]) == 1
+    assert capsys.readouterr().out.count("but the app uses ModernText@1.0.2") == 3
+
+
+def test_snippet_may_use_any_version_the_app_has(tmp_path, capsys):
+    app = write_app(tmp_path / "app",
+                    "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"",
+                    "- t_B:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\"")
+    new = tmp_path / "new.yml"
+    new.write_text(screen("- t_N:\n    Control: ModernText@1.0.2\n    Properties:\n      Text: =\"\"",
+                          "- b_N:\n    Control: ModernButton@1.0.0\n    Properties:\n      AccessibleLabel: =\"x\""),
+                   encoding="utf-8")
+    assert checker.main(["--app", str(app), str(new)]) == 0
+    assert "note:" not in capsys.readouterr().out.replace("0 update note(s)", "")
+
+
+def test_versions_table(tmp_path, capsys):
+    app = write_app(tmp_path / "app", "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"\"")
+    checker.main(["--versions", str(app)])
+    out = capsys.readouterr().out
+    assert "Control versions:" in out and "ModernText@1.0.0 x1: 1.0.2 available" in out
+
+
+def test_upgrade_dry_run_then_write(tmp_path, capsys):
+    app = write_app(tmp_path / "app",
+                    "- t_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"a\"",
+                    "- b_A:\n    Control: ModernButton@1.0.0")
+    before = (app / "S0.pa.yaml").read_text()
+    assert cv.main(["--upgrade", "ModernText", str(app)]) == 0
+    out = capsys.readouterr().out
+    assert "ModernText@1.0.0 -> 1.0.2 (x1)" in out and "dry run" in out and "hasn't been checked" in out
+    assert (app / "S0.pa.yaml").read_text() == before
+    assert cv.main(["--upgrade", "ModernText", "--write", str(app)]) == 0
+    assert (app / "S0.pa.yaml").read_text() == before.replace("ModernText@1.0.0", "ModernText@1.0.2")
+    assert "ModernButton@1.0.0" in (app / "S1.pa.yaml").read_text()
+
+
+def test_upgrade_refuses_renames_and_downgrades(tmp_path, capsys):
+    app = write_app(tmp_path / "app", "- t_A:\n    Control: ModernText@1.0.0")
+    known = dict(cv.load_known())
+    known["ModernText"] = known["ModernText"]._replace(older={"1.0.0": cv.RENAMES})
+    plan = cv.plan_upgrade(sorted(app.glob("*.yaml")), {"ModernText"}, None, known)
+    assert plan.refusals and not plan.edits
+    assert cv.main(["--upgrade", "ModernText", "--to", "0.9.0", "--write", str(app)]) == 1
+    assert "ModernText@1.0.0" in (app / "S0.pa.yaml").read_text()
+
+
+def test_upgrade_refuses_exports(tmp_path):
+    z = tmp_path / "app.msapp"
+    z.write_bytes(b"PK")
+    assert cv.main(["--upgrade", "all", str(z)]) == 2
+
+
+
+def test_powercat_components_with_modern_equivalents_warn(tmp_path):
+    f = run(tmp_path, one(
+        "- nav_A:\n    Control: CodeComponent\n    ComponentName: cat_PowerCAT.Breadcrumb\n"
+        "- spn_A:\n    Control: CodeComponent\n    ComponentName: PowerCAT.Spinner\n"
+        "- cmd_A:\n    Control: CodeComponent\n    ComponentName: cat_PowerCAT.CommandBar\n"
+        "- oth_A:\n    Control: CodeComponent\n    ComponentName: abc_Contoso.Breadcrumb"))
+    w = [m for m in messages(f, "warn") if "Creator Kit" in m]
+    assert len(w) == 2
+    assert any("nav_A" in m and "ModernBreadcrumb" in m for m in w)
+    assert any("spn_A" in m and "ModernSpinner" in m for m in w)
+    assert not messages(f, "problem")
