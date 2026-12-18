@@ -46,6 +46,17 @@ unreachable content, so check them by reading the YAML.
   descendants size from the parent** (circular). Compute from constants or
   collection counts. `AutoHeight` on a child doesn't grow a fixed-height
   parent.
+  - **Symptom:** the parent's `Height` is `0` and Studio shows no error,
+    though each child shows a real height when inspected (seen in Studio,
+    2026-11-12). The cycle is indirect, so unlike `Height: =Self.Height` it
+    gets no circular-reference error.
+  - **Children that size from the parent:** `FillPortions` or
+    `LayoutAlignItems.Stretch` in the height direction (including a row that
+    turns vertical at a breakpoint), and `AutoHeight` text whose width the
+    parent sets. Summing children with explicit `Height` values is fine.
+  - **Fix:** give those children fixed heights and build the parent's height
+    from the same constants and conditions, such as
+    `Height: =If(wide, rowHeight, 2 * rowHeight + gap)`.
 
 ## Scrolling
 

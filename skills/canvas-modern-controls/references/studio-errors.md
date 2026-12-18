@@ -11,7 +11,8 @@ The checker (`scripts/check_canvas_yaml.py`) flags the ones marked ✔.
 | PA2231 "Custom input property of kind 'Input' requires a non-empty 'Default' formula" ✔ | Custom `Input`/`Event` property with `Default: =` | `Event`: `=false`. `Input`: `=0`, `=""`, `=false` or `=Blank()`. A record/table property needs the real columns, not `Table()` |
 | "Name isn't valid. 'locX' isn't recognized" ✔ | `UpdateContext` or `loc*` variable inside a component | `Set(varX, ...)` or a custom property |
 | "Expected a value compatible with 'Items'" ✔ | `ModernTabList`/`ModernDropdown` `Default` is a string | A record from `Items`: `={Value: "Details"}` |
-| Circular reference ✔ | `Height: =Self.Height` | Compute from children: `child1.Height + child2.Height + gaps + Self.PaddingTop + Self.PaddingBottom` |
+| Circular reference ✔ | `Height: =Self.Height` (direct self-reference; Studio shows the error) | Compute from children whose heights are set explicitly: `child1.Height + child2.Height + gaps + Self.PaddingTop + Self.PaddingBottom` |
+| Container `Height` is `0`, no error | The `Height` sums child `.Height` values while the container's layout also sizes those children (`FillPortions`, `Stretch`, `AutoHeight` text): an indirect cycle Studio doesn't report | Give those children fixed heights and compute the parent from the same constants; see "Don't read descendant `.Height`" in `layout-pitfalls.md` |
 | "Unknown type Table" | A user-defined function returns a bare `Table` | Declare `Rows := Type([ Row ])` and return `: Rows`, return a scalar, or inline the expression |
 | Column `Text` rejects the formula | `ModernDataGridColumn` `Text` can't use `CountRows`, `Filter`, `LookUp`, `Sum` | Add the value to the grid's `Items` with `AddColumns`, use `ThisItem.Column` |
 | `'Content' isn't recognized` | Reading `Self.Content` on `ModernBadge` | Repeat the expression or use a variable |
