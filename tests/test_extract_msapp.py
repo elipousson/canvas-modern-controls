@@ -552,3 +552,108 @@ def test_run_calls():
     src = {"a.pa.yaml": "=Flow1.Run(); 'It''s A Flow'.Run(); Self.Run(); x.y.Run()",
            "b.pa.yaml": "- Flow1:\n    Control: X\n=Flow2.Run()"}
     assert ex.run_calls(src) == {"It's A Flow": ["a.pa.yaml"], "Flow2": ["b.pa.yaml"]}
+
+
+# --- robustness: damaged or unusual exports ----------------------------------
+def solution_with_flows(tmp_path, workflows, name="Flows_1_0_0_1.zip"):
+    """A solution with one app and the given flows: [(Workflow attributes, file name, JSON text)]."""
+    p = tmp_path / name
+    xml = "".join(f"<Workflow {attrs}><JsonFileName>/Workflows/{fn}</JsonFileName><StateCode>1</StateCode></Workflow>"
+                  for attrs, fn, _ in workflows)
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr("customizations.xml", f"<ImportExportXml><Workflows>{xml}</Workflows></ImportExportXml>")
+        zf.writestr("CanvasApps/a_DocumentUri.msapp", msapp_bytes())
+        for _, fn, body in workflows:
+            zf.writestr(f"Workflows/{fn}", body)
+    return p
+
+
+EMPTY_FLOW = json.dumps({"properties": {"definition": {"triggers": {}, "actions": {}}}})
+
+
+def test_flow_named_index_keeps_its_file(tmp_path):
+    p = solution_with_flows(tmp_path, [('WorkflowId="{A}" Name="index"', "a.json", EMPTY_FLOW),
+                                       ('WorkflowId="{B}" Name="Report"', "b.json", EMPTY_FLOW),
+                                       ('WorkflowId="{C}" Name="report"', "c.json", EMPTY_FLOW)])
+    out = tmp_path / "app"
+    assert ex.main([str(p), "--out", str(out), "--flows"]) == 0
+    index = json.loads((out / "flows" / "index.json").read_text())
+    files = [f["file"] for f in index]
+    assert "index.json" not in files and len({f.lower() for f in files}) == 3
+    for f in files:
+        assert (out / "flows" / f).exists()
+
+
+def test_flow_without_name_or_object_json(tmp_path):
+    p = solution_with_flows(tmp_path, [('WorkflowId="{D1}"', "d.json", EMPTY_FLOW)])
+    [flow] = ex.read_solution_flows(p)
+    assert flow["summary"]["name"] == "d1"  # falls back to the workflow id
+    p = solution_with_flows(tmp_path, [('WorkflowId="{E}" Name="Odd"', "e.json", "[]")], name="Odd.zip")
+    with pytest.raises(ex.ExtractError, match="not a flow definition"):
+        ex.read_solution_flows(p)
+
+
+@pytest.mark.parametrize("body", ['[]', '{"DataSources": null}', '{"DataSources": ["x", 3, null]}'])
+def test_odd_data_sources_json_is_skipped(tmp_path, body):
+    p = tmp_path / "odd.msapp"
+    p.write_bytes(msapp_bytes(extra={"References\\DataSources.json": body.encode()}))
+    assert ex.read_data_sources(p) == {"tables": [], "flows": []}
+
+
+def test_switch_default_branch_is_walked():
+    actions = {"Switch": {"type": "Switch", "cases": {"Case_1": {"actions": {"A": {"type": "Compose"}}}},
+                          "default": {"actions": {"Respond": {"type": "Response", "inputs": {
+                              "schema": {"properties": {"ok": {"type": "boolean"}}}}}}}}}
+    assert [a["name"] for a in ex._flow_actions(actions)] == [
+        "Switch", "Switch > Case_1 > A", "Switch > default > Respond"]
+    assert ex._flow_response(actions) == {"ok": "boolean"}
+
+
+def corrupt_crc(data: bytes, marker: bytes) -> bytes:
+    raw = bytearray(data)
+    raw[raw.find(marker)] ^= 0xFF
+    return bytes(raw)
+
+
+def stored_msapp():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+        zf.writestr("Src\\Home.pa.yaml", HOME_YAML)
+    return buf.getvalue()
+
+
+def test_damaged_exports_are_reported_not_tracebacks(tmp_path, capsys):
+    bad_crc = tmp_path / "crc.msapp"
+    bad_crc.write_bytes(corrupt_crc(stored_msapp(), b"Screens:"))
+    with pytest.raises(ex.ExtractError, match="may be damaged"):
+        ex.read_src(bad_crc)
+    bad_inner = tmp_path / "inner.zip"
+    with zipfile.ZipFile(bad_inner, "w") as zf:
+        zf.writestr("CanvasApps/a_DocumentUri.msapp", b"not a zip")
+    with pytest.raises(ex.ExtractError, match="not a valid .msapp"):
+        ex.read_src(bad_inner, ex.list_apps(bad_inner)[0])
+    assert ex.main([str(bad_crc), "--out", str(tmp_path / "o")]) == 2
+    # The checker reports them as I/O errors (exit 2), not as lint problems (exit 1)
+    assert checker.main([str(bad_crc)]) == 2
+    assert checker.main([str(bad_inner)]) == 2
+    assert "may be damaged" in capsys.readouterr().err
+
+
+def test_run_calls_ignore_comments_and_strings():
+    src = {"a.pa.yaml": '=A.Run(); // B.Run()\n  Notify("see https://x/C.Run(""q"")");\n'
+                        '  /* D.Run(\n  */ \'E\'\'s Flow\'.Run()'}
+    assert ex.run_calls(src) == {"A": ["a.pa.yaml"], "E's Flow": ["a.pa.yaml"]}
+    assert ex.code_only(src["a.pa.yaml"]).count("\n") == src["a.pa.yaml"].count("\n")
+
+
+def test_called_from_matches_the_warning_check(full_solution, tmp_path):
+    out = tmp_path / "app"
+    assert ex.main([str(full_solution), "--out", str(out), "--flows"]) == 0
+    index = {f["name"]: f for f in json.loads((out / "flows" / "index.json").read_text())}
+    assert index["Nightly / cleanup"]["called_from"] == ["Cleanup.pa.yaml"]
+
+
+@pytest.mark.parametrize("name, quoted", [("Flow1", "Flow1"), ("2ndFlow", "'2ndFlow'"),
+                                          ("My Flow", "'My Flow'"), ("Bob's", "'Bob''s'")])
+def test_call_quotes_names_that_need_it(name, quoted):
+    assert ex._call(name, "Run", []) == f"{quoted}.Run()"

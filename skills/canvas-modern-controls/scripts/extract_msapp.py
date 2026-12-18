@@ -81,6 +81,7 @@ import os
 import re
 import sys
 import zipfile
+import zlib
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -91,6 +92,9 @@ from xml.etree import ElementTree
 SKIP_PREFIXES = ("_EditorState",)
 # A .pa.yaml file larger than this is not a real source file (guards against a zip bomb).
 MAX_ENTRY_BYTES = 50 * 1024 * 1024
+# A solution's customizations.xml and an app's .msapp can legitimately be larger.
+MAX_XML_BYTES = 4 * MAX_ENTRY_BYTES
+MAX_APP_BYTES = 20 * MAX_ENTRY_BYTES
 SRC_ENTRY = re.compile(r"^Src[/\\](.+\.pa\.yaml)$", re.IGNORECASE)
 DEFAULT_FORMULAS_FILE = "App Formulas.fx"
 
@@ -118,6 +122,18 @@ def _open_zip(path: Path) -> zipfile.ZipFile:
         raise ExtractError(f"{path}: not a solution .zip or .msapp ({exc})") from exc
 
 
+def _read_entry(zf: zipfile.ZipFile, entry: str | zipfile.ZipInfo, limit: int = MAX_ENTRY_BYTES) -> bytes:
+    """An entry's bytes. Oversized or corrupt entries (a truncated download, a bad
+    CRC) raise ExtractError rather than a zipfile traceback."""
+    info = entry if isinstance(entry, zipfile.ZipInfo) else zf.getinfo(entry)
+    if info.file_size > limit:
+        raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to read")
+    try:
+        return zf.read(info)
+    except (zipfile.BadZipFile, zlib.error, EOFError, OSError) as exc:
+        raise ExtractError(f"{info.filename}: can't be read; the export may be damaged ({exc})") from exc
+
+
 def _is_msapp(zf: zipfile.ZipFile) -> bool:
     return any(n.replace("\\", "/").startswith("Src/") for n in zf.namelist())
 
@@ -127,8 +143,7 @@ def _solution_info(zf: zipfile.ZipFile) -> dict[str, tuple[str, str]]:
     if "customizations.xml" not in zf.namelist():
         return {}
     try:
-        with zf.open("customizations.xml") as fh:
-            root = ElementTree.parse(fh).getroot()
+        root = ElementTree.fromstring(_read_entry(zf, "customizations.xml", MAX_XML_BYTES))
     except ElementTree.ParseError:
         return {}
     info = {}
@@ -212,10 +227,12 @@ def _open_app(path: Path, app: App | None) -> Iterator[zipfile.ZipFile]:
         if app is None or app.entry is None:
             yield outer
             return
-        info = outer.getinfo(app.entry)
-        if info.file_size > 20 * MAX_ENTRY_BYTES:
-            raise ExtractError(f"{app.entry}: {info.file_size} bytes; too large to be an app")
-        with zipfile.ZipFile(io.BytesIO(outer.read(info))) as inner:
+        data = _read_entry(outer, app.entry, MAX_APP_BYTES)
+        try:
+            inner = zipfile.ZipFile(io.BytesIO(data))
+        except zipfile.BadZipFile as exc:
+            raise ExtractError(f"{app.entry}: not a valid .msapp; the export may be damaged ({exc})") from exc
+        with inner:
             yield inner
 
 
@@ -224,9 +241,7 @@ def _read_json(zf: zipfile.ZipFile, name: str):
     want = name.replace("\\", "/").lower()
     for info in zf.infolist():
         if info.filename.replace("\\", "/").lower() == want:
-            if info.file_size > MAX_ENTRY_BYTES:
-                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to read")
-            return json.loads(zf.read(info).decode("utf-8-sig"))
+            return json.loads(_read_entry(zf, info).decode("utf-8-sig"))
     return None
 
 
@@ -243,10 +258,8 @@ def read_src(source: str | Path, app: App | None = None) -> dict[str, str]:
             if rel is None:
                 unsafe.append(info.filename)
                 continue
-            if info.file_size > MAX_ENTRY_BYTES:
-                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to be a source file")
             try:
-                out[str(rel)] = _to_text(inner.read(info))
+                out[str(rel)] = _to_text(_read_entry(inner, info))
             except UnicodeDecodeError as exc:
                 raise ExtractError(f"{info.filename}: not UTF-8 text ({exc})") from exc
     if unsafe:
@@ -427,7 +440,7 @@ def _service(ds: dict) -> dict:
 
 def _call(source: str, op: str | None, inputs: list[dict]) -> str:
     """How a formula calls the operation: required inputs in order, optional ones in a last record."""
-    name = f"'{source}'" if re.search(r"[^\w]", source) else source
+    name = source if re.fullmatch(r"[A-Za-z_]\w*", source) else "'" + source.replace("'", "''") + "'"
     req = [i.get("title") or i["name"] for i in inputs if i["required"]]
     opt = [i["name"] for i in inputs if not i["required"]]
     args = list(req) + (["{" + ", ".join(f"{o}: ..." for o in opt) + "}"] if opt else [])
@@ -446,7 +459,10 @@ def read_data_sources(source: str | Path, app: App | None = None) -> dict:
         except ValueError:
             raw = {}
     tables, choices, flows, connectors = [], [], [], []
-    for ds in raw.get("DataSources", []):
+    entries = raw.get("DataSources") if isinstance(raw, dict) else None
+    for ds in entries if isinstance(entries, list) else []:
+        if not isinstance(ds, dict):
+            continue
         kind = ds.get("Type")
         try:
             if ds.get("IsSampleData") or kind in ("StaticDataSourceInfo", "ViewInfo"):
@@ -490,7 +506,7 @@ def read_environment_variables(source: str | Path) -> list[dict]:
                     or parts[2].lower() != "environmentvariabledefinition.xml":
                 continue
             try:
-                root = ElementTree.fromstring(zf.read(name))
+                root = ElementTree.fromstring(_read_entry(zf, name))
             except ElementTree.ParseError:
                 continue
             type_code = (root.findtext("type") or "").strip()
@@ -507,7 +523,7 @@ def read_environment_variables(source: str | Path) -> list[dict]:
             values = f"{parts[0]}/{parts[1]}/environmentvariablevalues.json"
             if not secret and values in names:
                 try:
-                    v = json.loads(zf.read(values).decode("utf-8-sig"))
+                    v = json.loads(_read_entry(zf, values).decode("utf-8-sig"))
                     var["value"] = v["environmentvariablevalues"]["environmentvariablevalue"]["value"]
                 except (ValueError, KeyError, TypeError):
                     pass
@@ -533,6 +549,7 @@ def _flow_actions(actions, prefix: str = "") -> list[dict]:
         out += _flow_actions(_dict(act.get("else")).get("actions"), f"{prefix}{name} > else > ")
         for case, body in _dict(act.get("cases")).items():
             out += _flow_actions(_dict(body).get("actions"), f"{prefix}{name} > {case} > ")
+        out += _flow_actions(_dict(act.get("default")).get("actions"), f"{prefix}{name} > default > ")
     return out
 
 
@@ -543,9 +560,13 @@ def _flow_response(actions):
         if act.get("type") == "Response":
             props = _dict(_dict(_dict(act.get("inputs")).get("schema")).get("properties"))
             return {k: _dict(v).get("type") for k, v in props.items()} or None
-        nested = _flow_response(act.get("actions")) or _flow_response(_dict(act.get("else")).get("actions"))
-        if nested:
-            return nested
+        branches = [act.get("actions"), _dict(act.get("else")).get("actions"),
+                     _dict(act.get("default")).get("actions"),
+                     *(_dict(c).get("actions") for c in _dict(act.get("cases")).values())]
+        for branch in branches:
+            nested = _flow_response(branch)
+            if nested:
+                return nested
     return None
 
 
@@ -557,7 +578,7 @@ def read_solution_flows(source: str | Path) -> list[dict]:
         if not _is_solution(zf):
             raise ExtractError(f"{path.name}: flows are only in a solution .zip, not in an .msapp")
         try:
-            root = ElementTree.parse(zf.open("customizations.xml")).getroot()
+            root = ElementTree.fromstring(_read_entry(zf, "customizations.xml", MAX_XML_BYTES))
         except ElementTree.ParseError as exc:
             raise ExtractError(f"customizations.xml: {exc}") from exc
         names = set(zf.namelist())
@@ -565,23 +586,26 @@ def read_solution_flows(source: str | Path) -> list[dict]:
             json_file = (wf.findtext("JsonFileName") or "").lstrip("/")
             if json_file not in names:
                 continue  # classic workflows and business rules have no JSON definition
-            info = zf.getinfo(json_file)
-            if info.file_size > MAX_ENTRY_BYTES:
-                raise ExtractError(f"{json_file}: {info.file_size} bytes; too large to read")
             try:
-                doc = json.loads(zf.read(info).decode("utf-8-sig"))
+                doc = json.loads(_read_entry(zf, json_file).decode("utf-8-sig"))
             except ValueError as exc:
                 raise ExtractError(f"{json_file}: not valid JSON ({exc})") from exc
-            props = doc.get("properties", {})
-            dfn = props.get("definition", {})
-            trig_name, trig = next(iter((dfn.get("triggers") or {}).items()), (None, {}))
-            schema = ((trig.get("inputs") or {}).get("schema") or {})
-            required = set(schema.get("required", []))
-            inputs = [{"name": k, "title": v.get("title"), "type": v.get("type"), "required": k in required}
-                      for k, v in (schema.get("properties") or {}).items()]
+            if not isinstance(doc, dict):
+                raise ExtractError(f"{json_file}: not a flow definition (expected a JSON object)")
+            props = _dict(doc.get("properties"))
+            dfn = _dict(props.get("definition"))
+            trig_name, trig = next(iter(_dict(dfn.get("triggers")).items()), (None, {}))
+            trig = _dict(trig)
+            schema = _dict(_dict(trig.get("inputs")).get("schema"))
+            required = set(r for r in schema.get("required") or [] if isinstance(r, str))
+            inputs = [{"name": k, "title": _dict(v).get("title"), "type": _dict(v).get("type"),
+                       "required": k in required}
+                      for k, v in _dict(schema.get("properties")).items()]
+            workflow_id = (wf.get("WorkflowId") or "").strip("{}").lower()
             summary = {
-                "name": wf.get("Name"),
-                "workflow_id": (wf.get("WorkflowId") or "").strip("{}").lower(),
+                # Power Automate always names a flow; fall back for a hand-edited file
+                "name": wf.get("Name") or workflow_id or PurePosixPath(json_file).stem,
+                "workflow_id": workflow_id,
                 "state": "on" if (wf.findtext("StateCode") or "").strip() == "1" else "off",
                 "trigger": trig_name,
                 "trigger_type": trig.get("type"),
@@ -589,11 +613,11 @@ def read_solution_flows(source: str | Path) -> list[dict]:
                 "inputs": inputs,
                 "returns": _flow_response(dfn.get("actions")),
                 "actions": _flow_actions(dfn.get("actions")),
-                "connections": sorted((props.get("connectionReferences") or {}).keys()),
+                "connections": sorted(_dict(props.get("connectionReferences")).keys()),
             }
             flows.append({"summary": {k: v for k, v in summary.items() if v not in (None, [])},
                           "json": json.dumps(doc, indent=2, ensure_ascii=False) + "\n"})
-    return sorted(flows, key=lambda f: (f["summary"]["name"] or "").lower())
+    return sorted(flows, key=lambda f: f["summary"]["name"].lower())
 
 
 def _safe_file_name(name: str) -> str:
@@ -606,18 +630,38 @@ BUILT_IN_NAMES = frozenset({"Self", "Parent", "ThisItem", "ThisRecord", "App", "
 RUN_CALL = re.compile(r"(?:'((?:[^']|'')+)'|(?<![\w.'])([A-Za-z_]\w*))\.Run\(")
 
 
+# A string ("" escapes a quote; may span lines), a quoted name ('' escapes;
+# one line), or a comment. Strings and names are matched so a // inside one,
+# such as "https://...", isn't taken for a comment.
+_FX_TOKEN = re.compile(r'"(?:[^"]|"")*"|\'(?:[^\'\n]|\'\')*\'|//[^\n]*|/\*[\s\S]*?\*/')
+
+
+def code_only(text: str) -> str:
+    """Text with Power Fx comments removed and string contents emptied ("").
+
+    Quoted names ('My Flow') are kept and the line count is unchanged, so a
+    `.Run(` left over is a real call, not one inside a comment or a string.
+    """
+    def keep(m: re.Match) -> str:
+        tok = m.group(0)
+        if tok.startswith("'"):
+            return tok
+        return ('""' if tok.startswith('"') else "") + "\n" * tok.count("\n")
+    return _FX_TOKEN.sub(keep, text)
+
+
 def run_calls(src: dict[str, str]) -> dict[str, list[str]]:
     """Names called as <name>.Run( in the source, with the files that call them.
 
-    Flows are called this way. Names the source defines itself (a control or
-    component with a Run property) are left out.
+    Flows are called this way. Comments and strings are ignored, and so are
+    names the source defines itself (a control or component with a Run property).
     """
     defined: set[str] = set()
     for text in src.values():
-        defined.update(m.group(1).strip("'\"") for m in re.finditer(r"^\s*-?\s*('[^']+'|\"[^\"]+\"|[\w ]+):", text, re.M))
+        defined.update(m.group(1).strip("'\"") for m in re.finditer(r"^[ \t]*-?[ \t]*('[^']+'|\"[^\"]+\"|[\w ]+):", text, re.M))
     calls: dict[str, set[str]] = {}
     for rel, text in src.items():
-        for m in RUN_CALL.finditer(text):
+        for m in RUN_CALL.finditer(code_only(text)):
             name = m.group(1).replace("''", "'") if m.group(1) else m.group(2)
             if name not in defined and name not in BUILT_IN_NAMES:
                 calls.setdefault(name, set()).add(rel)
@@ -638,18 +682,14 @@ def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, b
         for info in zf.infolist():
             name = info.filename.replace("\\", "/")
             if not info.is_dir() and name.lower() in top:
-                if info.file_size > MAX_ENTRY_BYTES:
-                    raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to copy")
-                out[top[name.lower()]] = zf.read(info)
+                out[top[name.lower()]] = _read_entry(zf, info)
                 continue
             if info.is_dir() or not name.lower().startswith(REFERENCES_DIR.lower() + "/"):
                 continue
             rel = PurePosixPath(name).relative_to(PurePosixPath(name).parts[0])
             if not rel.parts or any(p in ("", ".", "..") or ":" in p for p in rel.parts):
                 raise ExtractError(f"refusing an entry that would be written outside the output folder: {info.filename}")
-            if info.file_size > MAX_ENTRY_BYTES:
-                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to copy")
-            out[f"{REFERENCES_DIR}/{rel}"] = zf.read(info)
+            out[f"{REFERENCES_DIR}/{rel}"] = _read_entry(zf, info)
     return dict(sorted(out.items()))
 
 
@@ -674,7 +714,8 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
     ds = read_data_sources(source, app)
     added = {f.get("workflow_id", "") for f in ds["flows"]}
     known = {f["name"] for f in ds["flows"]} | {c["name"] for c in ds.get("connectors", [])}
-    for name, where in sorted(run_calls(src or {}).items()):
+    calls = run_calls(src or {})
+    for name, where in sorted(calls.items()):
         if name not in known:
             warnings.append(f"{name}.Run( is in {', '.join(where)}, but no flow by that name is added to this "
                             "app (Data > Add data > Power Automate), so that formula fails")
@@ -692,20 +733,18 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
         files[CATALOG_FILE] = json.dumps(body, indent=2, ensure_ascii=False) + "\n"
     if flows:
         index = []
-        used: set[str] = set()
+        # Lower case: macOS and Windows treat "Report.json" and "report.json" as one file.
+        used = {"index.json"}
         for f in read_solution_flows(source):
             s = f["summary"]
-            file = _safe_file_name(s["name"] or s["workflow_id"]) + ".json"
-            n = 2
-            while file in used:
-                file = f"{_safe_file_name(s['name'])}_{n}.json"
-                n += 1
-            used.add(file)
+            base = _safe_file_name(s["name"])
+            file, n = f"{base}.json", 2
+            while file.lower() in used:
+                file, n = f"{base}_{n}.json", n + 1
+            used.add(file.lower())
             files[f"{FLOWS_DIR}/{file}"] = f["json"]
-            call = re.compile(r"(?<![\w'])'?" + re.escape(s["name"] or "") + r"'?\.Run\(")
-            called_from = sorted(rel for rel, text in (src or {}).items() if s["name"] and call.search(text))
             is_added = s.get("workflow_id") in added
-            index.append({**s, "file": file, "added_to_app": is_added, "called_from": called_from})
+            index.append({**s, "file": file, "added_to_app": is_added, "called_from": calls.get(s["name"], [])})
         files[f"{FLOWS_DIR}/index.json"] = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     return files, warnings
 
@@ -717,7 +756,7 @@ def read_solution_manifest(source: str | Path) -> dict | None:
         if "solution.xml" not in zf.namelist():
             return None
         try:
-            root = ElementTree.fromstring(zf.read("solution.xml"))
+            root = ElementTree.fromstring(_read_entry(zf, "solution.xml"))
         except ElementTree.ParseError:
             return None
     m = root.find("SolutionManifest")

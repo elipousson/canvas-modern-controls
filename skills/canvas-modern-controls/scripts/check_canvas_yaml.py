@@ -36,6 +36,7 @@ type errors. It only catches what the skill already knows about.
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import re
 import sys
@@ -450,6 +451,7 @@ def check_file(path: Path, ctx: Context, validator=None) -> list[Finding]:
 ARCHIVE_SUFFIXES = (".msapp", ".zip")
 
 
+@functools.cache
 def load_extractor():
     """Import the sibling extract_msapp.py by path (python3 -I leaves the script's folder off sys.path)."""
     spec = importlib.util.spec_from_file_location("extract_msapp", HERE / "extract_msapp.py")
