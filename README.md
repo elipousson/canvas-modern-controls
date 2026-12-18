@@ -58,7 +58,8 @@ python3 -m pytest tests
 ```
 
 Exit 0 clean, 1 problems, 2 usage or I/O error (including no files found). It checks
-YAML syntax, classic controls, renamed properties, Studio-rejected properties, component
+YAML syntax, classic controls, Creator Kit components that now have a modern equivalent
+(warnings), renamed properties, Studio-rejected properties, component
 rules, accessibility and lint warnings. It cannot see Power Fx type errors; Studio or
 `compile_canvas` remains the final check.
 

@@ -85,6 +85,34 @@ trimmed:
   the same control, follow "Which version wins" in SKILL.md and check in Studio.
 - The checker accepts `Form@` and `TypedDataCard@` only with a `Modern*` `Variant`.
 
+### Creator Kit (Power CAT) code components
+
+The [Creator Kit](https://github.com/microsoft/powercat-code-components) adds Fluent UI code
+components. In YAML they are `Control: CodeComponent` with `ComponentName:
+cat_PowerCAT.<Name>`; in Studio's insert pane some share a name with a modern control
+(Breadcrumb, Card, Persona, Spinner), so check which one was inserted. Several now have a
+modern equivalent; the checker gives a `warn:` line for each. They still work: replace
+them in new work, and in existing screens only when asked, after checking that the modern
+control covers what the screen uses.
+
+| Power CAT component | Modern control |
+|---|---|
+| `PowerCAT.Breadcrumb` | `ModernBreadcrumb` (preview, `breadcrumb.md`) |
+| `PowerCAT.Card` | `ModernCard` (`card.md`) |
+| `PowerCAT.Facepile` | `ModernAvatarGroup` (preview, `people.md`) |
+| `PowerCAT.Icon` | `ModernIcon`, or an icon-only `ModernButton` |
+| `PowerCAT.Persona` | `ModernPersona` (preview, `people.md`) |
+| `PowerCAT.Pivot` | `ModernTabList` |
+| `PowerCAT.ProgressIndicator` | `ModernProgressBar` (`progress-bar.md`) |
+| `PowerCAT.SearchBox` | `ModernTextInput` with `Type: =TextInputType.Search` |
+| `PowerCAT.SpinButton` | `ModernNumberInput` |
+| `PowerCAT.Spinner` | `ModernSpinner` |
+
+No close modern equivalent yet, so no warning: CommandBar (`Toolbar` has no menus),
+DetailsList (`ModernDataGrid` lacks several of its features), Nav, SubwayNav, ContextMenu,
+Picker, PeoplePicker, TagList, Calendar, the charts, Elevation, KeyboardShortcuts,
+ResizableTextarea, AutoWidthLabel, MaskedTextField, Shimmer and FluentMessageBar.
+
 Don't add these:
 
 - **Copilot answer** (preview): Microsoft stopped allowing it in new apps on

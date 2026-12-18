@@ -410,3 +410,17 @@ def test_upgrade_refuses_exports(tmp_path):
     z = tmp_path / "app.msapp"
     z.write_bytes(b"PK")
     assert cv.main(["--upgrade", "all", str(z)]) == 2
+
+
+
+def test_powercat_components_with_modern_equivalents_warn(tmp_path):
+    f = run(tmp_path, one(
+        "- nav_A:\n    Control: CodeComponent\n    ComponentName: cat_PowerCAT.Breadcrumb\n"
+        "- spn_A:\n    Control: CodeComponent\n    ComponentName: PowerCAT.Spinner\n"
+        "- cmd_A:\n    Control: CodeComponent\n    ComponentName: cat_PowerCAT.CommandBar\n"
+        "- oth_A:\n    Control: CodeComponent\n    ComponentName: abc_Contoso.Breadcrumb"))
+    w = [m for m in messages(f, "warn") if "Creator Kit" in m]
+    assert len(w) == 2
+    assert any("nav_A" in m and "ModernBreadcrumb" in m for m in w)
+    assert any("spn_A" in m and "ModernSpinner" in m for m in w)
+    assert not messages(f, "problem")

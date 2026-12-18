@@ -32,7 +32,8 @@ Findings have one of four severities. Only "problem" makes the exit status 1:
   warn     performance/copy-paste lint: CountRows(gallery.AllItems), data
            mutated inside ForAll, a formula naming a control that exists only
            in another file of the same folder; one control type at two
-           versions in one app.
+           versions in one app; a Creator Kit (Power CAT) code component that
+           now has a modern equivalent.
 
 Versions are compared per app: each PATH is one app (each app in an export is
 its own). --app APP adds an existing app (folder or export) as the baseline:
@@ -103,6 +104,22 @@ GALLERY_CLASSIC = re.compile(r"^(Label|Rectangle|Classic/.*)@")
 PREVIOUS_VERSION = re.compile(
     r"^(Text|Button|Badge|TextInput|NumberInput|DatePicker|ComboBox|Progress)@"
 )
+# Creator Kit (Power CAT) code components with a modern equivalent. They appear as
+# `Control: CodeComponent` with `ComponentName: cat_PowerCAT.<Name>` (names checked
+# against the Creator Kit reference app and microsoft/powercat-code-components).
+POWERCAT_COMPONENT = re.compile(r"^(?:[A-Za-z][A-Za-z0-9]*_)?PowerCAT\.(\w+)(?:\([0-9a-fA-F-]{36}\))?$")
+POWERCAT_REPLACEMENTS = {
+    "Breadcrumb": "ModernBreadcrumb (preview; references/breadcrumb.md)",
+    "Card": "ModernCard (references/card.md)",
+    "Facepile": "ModernAvatarGroup (preview; references/people.md)",
+    "Icon": "ModernIcon, or an icon-only ModernButton",
+    "Persona": "ModernPersona (preview; references/people.md)",
+    "Pivot": "ModernTabList",
+    "ProgressIndicator": "ModernProgressBar (references/progress-bar.md)",
+    "SearchBox": "ModernTextInput with Type: =TextInputType.Search",
+    "SpinButton": "ModernNumberInput",
+    "Spinner": "ModernSpinner",
+}
 # Property names replaced in the February 2026 updates (references/updates-2026.md).
 OLD_PROPS = frozenset({
     "FontColor", "FontSize", "FontItalic", "FontUnderline", "FontStrikethrough",
@@ -298,6 +315,12 @@ def check_control(name: str, node, in_component: bool, gallery_depth: int,
     where = f"{name} ({ctl})"
     is_modern = ctl.startswith(("Modern", "Toolbar"))
 
+    if ctl == "CodeComponent":
+        m = POWERCAT_COMPONENT.match(scalar(child(node, "ComponentName")) or "")
+        if m and m.group(1) in POWERCAT_REPLACEMENTS:
+            yield Finding(line, WARN, f"{name}: Creator Kit PowerCAT.{m.group(1)} has a modern equivalent, "
+                                      f"{POWERCAT_REPLACEMENTS[m.group(1)]}; consider it for new work "
+                                      "(references/replacements.md)")
     if CLASSIC.match(ctl) and not (MODERN_VARIANT_OK.match(ctl) and variant.startswith("Modern")):
         yield Finding(line, PROBLEM, f"{where}: classic control; see SKILL.md 'Never write these'")
     elif PREVIOUS_VERSION.match(ctl):
