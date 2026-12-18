@@ -28,11 +28,15 @@ from xml.etree import ElementTree
 
 NS = "{http://schemas.microsoft.com/appMagic}"
 # Template names that don't match the YAML control name by case and prefix.
+# Only names confirmed against an app's YAML (same version in both) are mapped.
+# Others keep their own name, so they can't collide with a YAML control:
+# Microsoft_CoreControls_Button@1.5.13 is not Classic/Button@2.2.0 or Button@0.0.x.
 PCF_NAMES = {
     "PowerAppsOneGrid": "Table",
     "PowerAppsOneGridTemplate_dataField": "TableDataField",
+    "PowerApps_CoreControls_Toolbar": "Toolbar",
 }
-PCF_PREFIXES = ("PowerApps_CoreControls_", "Microsoft_CoreControls_")
+PCF_PREFIXES: tuple[str, ...] = ()
 # Plain value types: anything else in a property's datatype is an enum (or a
 # record/table type, which a formula can't name as Type.Member anyway).
 VALUE_TYPES = frozenset(s.lower() for s in (

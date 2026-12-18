@@ -43,8 +43,10 @@ must use a version the app already has. APP's own files aren't reported.
 When an app's References/Templates.json is available (in an export, in a
 folder written by extract_msapp.py, beside the files, or given with
 --templates), each control is also checked against that app's own template:
-a property the template doesn't have (PA2108), setting an output property,
-and an enum of the wrong type (BadgeAppearance on a button). Properties from
+a version other than the template's (Studio's record wins over the YAML, so
+this also finds a repo that has drifted from the app), a property the
+template doesn't have (PA2108), setting an output property, and an enum of
+the wrong type (BadgeAppearance on a button). Properties from
 an AutoLayout parent (FillPortions, LayoutMin*, ...) and table columns are
 exempt. Without Templates.json these checks are skipped; the rules above still
 apply.
@@ -546,9 +548,13 @@ def find_templates(files: list[Path], roots: Iterable[Path] = ()) -> Path | None
     return next((c for c in candidates if c.is_file()), None)
 
 
-def version_findings(groups: dict[str, list[Path]], baseline: list[Path] | None = None
-                     ) -> tuple[dict[Path, list[Finding]], dict[str, list]]:
-    """Mixed-version problems and update notes, per app. Returns findings by file and uses by app."""
+def version_findings(groups: dict[str, list[Path]], baseline: list[Path] | None = None,
+                     templates: dict | None = None) -> tuple[dict[Path, list[Finding]], dict[str, list]]:
+    """Version problems, warnings and update notes, per app. Returns findings by file and uses by app.
+
+    `templates` maps an app to its Templates.json (AppTemplates). When an app has one, each
+    control's version must be its template's: Studio's own record wins over the YAML.
+    """
     cv = load_versions()
     known = cv.load_known()
     base_uses, _ = cv.scan_files(baseline or [])
@@ -560,7 +566,18 @@ def version_findings(groups: dict[str, list[Path]], baseline: list[Path] | None 
         counts = cv.versions_in_use(base_uses + mine)
         base_counts = cv.versions_in_use(base_uses)  # with --app, the existing app's version wins
         first: dict[tuple[str, str], object] = {}
+        tpl = (templates or {}).get(app)
         for u in mine:
+            t = tpl.for_control(u.name) if tpl is not None else None
+            if t is not None and t.version:
+                if not baseline:
+                    first.setdefault((u.name, u.version), u)
+                if u.version != t.version:
+                    out.setdefault(u.path, []).append(Finding(u.line, PROBLEM, (
+                        f"{u.name}@{u.version}, but the app's template is {u.name}@{t.version} (Templates.json). "
+                        f"Use @{t.version}: Studio binds every {u.name} to that template, so another version's "
+                        "properties can show as unknown (references/control-versions.json)")))
+                continue
             if not (baseline and u.name in base_counts):  # the app's own versions aren't the snippet's to update
                 first.setdefault((u.name, u.version), u)
             if baseline and u.name in base_counts:
@@ -739,8 +756,8 @@ def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
             print(f"schema check skipped: {reason}", file=sys.stderr)
 
     ctx = Context(files)
-    by_file, uses_by_app = version_findings(groups, baseline)
     tpl_by_file: dict[Path, object] = {}
+    tpl_by_app: dict[str, object] = {}
     at = load_app_templates_module()
     explicit = getattr(args, "templates", None)
     for app, members in groups.items():
@@ -758,8 +775,10 @@ def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
             continue
         where = explicit or ("the export" if path.is_relative_to(tmp) else str(path))
         print(f"{app}: checking controls against the app's templates ({where})", file=sys.stderr)
+        tpl_by_app[app] = loaded
         for f in members:
             tpl_by_file[f] = loaded
+    by_file, uses_by_app = version_findings(groups, baseline, tpl_by_app)
     counts = {PROBLEM: 0, NOTE: 0, A11Y: 0, WARN: 0}
     for f in files:
         for finding in sorted(set(check_file(f, ctx, validator, tpl_by_file.get(f))) | set(by_file.get(f, []))):

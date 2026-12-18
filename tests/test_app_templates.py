@@ -65,6 +65,7 @@ TEMPLATES = {
          "PcfConversions": [{"From": "1.0.183", "To": "1.0.184",
                              "Action": [{"Name": "DefaultSelectedItems", "Type": "remove"}]}]},
         {"Name": "PowerApps_CoreControls_Toolbar", "Version": "2.0.5", "PcfConversions": []},
+        {"Name": "Microsoft_CoreControls_Button", "Version": "1.5.13", "PcfConversions": []},
     ],
     "ComponentTemplates": [],
 }
@@ -106,6 +107,7 @@ def test_names_map_to_yaml_controls(tfile):
     assert t["tabledatafield"].version == "1.5.0"
     assert t["toolbar"].version == "2.0.5"
     assert t["broken"].props is None  # bad XML: version only
+    assert "button" not in t  # Microsoft_CoreControls_Button is not Classic/Button or Button@0.0.x
 
 
 def test_enum_types_exclude_plain_types(tfile):
@@ -236,3 +238,39 @@ def test_export_templates_are_used_automatically_and_with_app(tmp_path, capsys):
                    encoding="utf-8")
     assert checker.main(["--no-a11y", "--no-notes", "--app", str(p), str(new)]) == 1
     assert "Text is an output of modernTextInput@1.1.2" in capsys.readouterr().out
+
+
+# --- versions from the templates ------------------------------------------------------
+def test_template_version_wins_over_yaml(tmp_path, tfile, capsys):
+    """The folder's YAML agrees with itself, but not with the app's template: repo drift."""
+    assert run(tmp_path, tfile, """
+        - lbl_A:
+            Control: ModernText@1.0.2
+            Properties:
+              Text: ="a"
+        - lbl_B:
+            Control: ModernText@1.0.2
+            Properties:
+              Text: ="b"
+        """) == 1
+    out = capsys.readouterr().out
+    assert out.count("but the app's template is ModernText@1.0.0 (Templates.json)") == 2
+    assert "mostly uses" not in out
+
+
+def test_app_versions_come_from_templates_even_for_types_no_yaml_uses(tmp_path, capsys):
+    """The app's YAML has no icon, but its Templates.json has icon@2.5.0."""
+    p = tmp_path / "Project.msapp"
+    p.write_bytes(msapp_with_templates({
+        "Home.pa.yaml": screen("- lbl_A:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"hi\""),
+    }))
+    new = tmp_path / "new.yml"
+    new.write_text(screen("- lbl_N:\n    Control: ModernText@1.0.0\n    Properties:\n      Text: =\"hi\"\n"
+                          "- ico_N:\n    Control: Classic/Icon@2.6.0\n"
+                          "- btn_N:\n    Control: ModernButton@1.0.0\n    Properties:\n      Text: =\"Go\""),
+                   encoding="utf-8")
+    assert checker.main(["--no-a11y", "--app", str(p), str(new)]) == 1
+    out = capsys.readouterr().out
+    assert "Classic/Icon@2.6.0, but the app's template is Classic/Icon@2.5.0" in out
+    assert "ModernText@1.0.0, but" not in out and "ModernButton@1.0.0, but" not in out
+    assert "note:" not in out.replace("update note(s)", "")  # the app's versions aren't the snippet's to update

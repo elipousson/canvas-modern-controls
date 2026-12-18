@@ -88,7 +88,8 @@ the new YAML at a version the app doesn't have is a problem.
 
 With an app's `References/Templates.json` (found automatically in an export or a folder
 written by `extract_msapp.py`, or given with `--templates FILE`), each control is also
-checked against that app's own template: properties the template lacks (Studio's PA2108),
+checked against that app's own template: a version other than the template's (which also
+finds a repo that has drifted from the app), properties the template lacks (Studio's PA2108),
 setting an output such as a text input's `Text`, and an enum of the wrong type. With a
 solution holding several apps, `--app` needs `--app-name`. `app_templates.py
 Templates.json` prints what an app's templates contain.
