@@ -181,16 +181,16 @@ def test_cli_writes_app_and_splits(msapp, tmp_path, capsys):
     assert ex.main([str(msapp), "--out", str(out), "--split-formulas", "--split", "StartScreen=StartScreen.fx"]) == 0
     assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
         "App Formulas.fx", "App.pa.yaml", "Components/cmp_Header.pa.yaml", "Header.json", "Home.pa.yaml",
-        "StartScreen.fx", "data-catalog.json", "export-summary.md"]
+        "StartScreen.fx", "export-catalog.json", "export-settings.yaml", "export-summary.md"]
     assert "Formulas" not in (out / "App.pa.yaml").read_text()
     assert "left in App.pa.yaml: OnStart" in capsys.readouterr().out
 
 
-def test_cli_refuses_non_empty_folder_without_force(msapp, tmp_path):
+def test_cli_compares_non_empty_folder_and_writes_only_with_apply(msapp, tmp_path):
     out = tmp_path / "app"
     out.mkdir()
     (out / "mine.txt").write_text("keep")
-    assert ex.main([str(msapp), "--out", str(out)]) == 2
+    assert ex.main([str(msapp), "--out", str(out)]) == 0  # a dry run
     assert not (out / "Home.pa.yaml").exists()
     assert ex.main([str(msapp), "--out", str(out), "--force"]) == 0
     assert (out / "mine.txt").read_text() == "keep" and (out / "Home.pa.yaml").exists()
@@ -398,10 +398,10 @@ def test_environment_variables_hide_secrets(full_solution):
 def test_cli_writes_data_sources_by_default_and_flows_on_request(full_solution, tmp_path, capsys):
     out = tmp_path / "app"
     assert ex.main([str(full_solution), "--out", str(out), "--flows"]) == 0
-    ds = json.loads((out / "data-catalog.json").read_text())
+    ds = json.loads((out / "export-catalog.json").read_text())
     assert ds["app"] == "cr_app_1"
     assert ds["tables"][0]["environment_variable"] == "cr_AppSettings"
-    assert "should-not-appear" not in (out / "data-catalog.json").read_text()
+    assert "should-not-appear" not in (out / "export-catalog.json").read_text()
     index = json.loads((out / "flows" / "index.json").read_text())
     assert [f["file"] for f in index] == ["Nightly_cleanup.json", "UploadProjectFile.json"]
     upload = index[1]
@@ -421,7 +421,7 @@ def test_cli_writes_data_sources_by_default_and_flows_on_request(full_solution, 
 def test_cli_no_data_sources_and_flows_need_a_solution(msapp, tmp_path):
     out = tmp_path / "a"
     assert ex.main([str(msapp), "--out", str(out), "--no-catalog"]) == 0
-    assert not (out / "data-catalog.json").exists()
+    assert not (out / "export-catalog.json").exists()
     assert ex.main([str(msapp), "--out", str(tmp_path / "b"), "--flows"]) == 2
     assert not (tmp_path / "b").exists()
 
@@ -438,7 +438,7 @@ def test_references_are_copied_unchanged(full_solution, tmp_path):
     assert copied == BOM + json.dumps(DATA_SOURCES).encode()  # byte order mark and all
     assert ex.main([str(full_solution), "--out", str(tmp_path / "b"), "--no-studio-files"]) == 0
     assert not (tmp_path / "b" / "References").exists()
-    assert (tmp_path / "b" / "data-catalog.json").exists()
+    assert (tmp_path / "b" / "export-catalog.json").exists()
 
 
 def test_references_that_escape_are_refused(tmp_path):
@@ -545,7 +545,7 @@ def test_bare_msapp_flags_flow_calls_without_flows_option(tmp_path, capsys):
     md = (out / "export-summary.md").read_text()
     assert "This came from an `.msapp`, which holds only the app." in md
     assert "Send Report.Run(" in md
-    cat = json.loads((out / "data-catalog.json").read_text())
+    cat = json.loads((out / "export-catalog.json").read_text())
     assert "environment_variables" not in cat and "environment_variable" not in cat["tables"][0]
 
 

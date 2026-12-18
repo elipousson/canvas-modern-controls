@@ -50,10 +50,19 @@ hand:
   `python3 -I <skill>/scripts/extract_msapp.py SOURCE --out DIR [--split-formulas]`.
   Offer `--flows` when the app calls flows and the export is a solution. Don't
   pass `--force` without the user's say-so.
+- **Update a folder that already has the app** (a newer export): run the same
+  command with `--out` at that folder. It reads the folder's
+  `export-settings.yaml` and prints what changed, property by property, without
+  writing. Show the user the `changed` files, especially blank formulas and
+  renamed controls; write with `--apply` only when they agree (`--yes` when
+  there's no terminal to answer in). A user new to this: walk them through
+  "Keeping an app's source in a repository" in `references/exports.md`,
+  including that edits to the folder reach the app only by pasting them into
+  Studio.
 
 In the extracted folder, read `export-summary.md` first and pass its warnings
 on to the user. Before naming a table, column, choice or flow in a formula,
-look it up in `data-catalog.json` and use its `name` exactly. To call a flow,
+look it up in `export-catalog.json` and use its `name` exactly. To call a flow,
 copy its `call` line. Options, the files written, and where the summary goes:
 `references/exports.md`.
 

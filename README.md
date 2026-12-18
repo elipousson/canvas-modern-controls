@@ -109,14 +109,24 @@ python3 -I skills/canvas-modern-controls/scripts/extract_msapp.py Solution_1_0_0
 ```
 
 Writes the app's `Src/*.pa.yaml` (screens, `App.pa.yaml`, `Components/`) into a new or
-empty folder, using only the Python standard library.
+empty folder, using only the Python standard library, and an `export-settings.yaml` that
+records the app and options used.
+
+Run it again on a folder that already has the app and it compares instead of
+overwriting: each screen, component and `.fx` file property by property, ignoring how
+Studio formats YAML and the default values it leaves out, and listing controls Studio
+renamed, version changes and blank formulas. `--apply` writes the changed and new files,
+asking for each, and stops if the folder has uncommitted git changes. Files keep their
+names and the comments at their top. Comparing and the settings file need PyYAML.
+`references/exports.md` walks through the whole cycle (export, first extraction, change
+in Studio, sync).
 
 `export-summary.md` is always written. It records the export file and its modified time,
 the solution version, when the app was last saved in Studio, when it was extracted and by
 which version of the script, the screen size, a map of the files, and warnings: a flow
 that's called but not added to the app, or errors Studio saved with the app.
 
-Next to the YAML goes a `data-catalog.json` (turn it off with `--no-catalog`), a digest of
+Next to the YAML goes an `export-catalog.json` (turn it off with `--no-catalog`), a digest of
 `References/DataSources.json`. It lists each table and its
 columns under the names formulas use, any Dataverse choices, and each flow and connector
 added to the app, with its inputs, what it returns and the shape of the call. From a
