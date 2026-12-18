@@ -4,7 +4,11 @@
 Usage:
     python3 -I check_canvas_yaml.py [--schema] [--no-notes] [--no-a11y] [--no-warn] PATH ...
 
-PATH is a file, or a directory searched recursively for *.yml and *.pa.yaml.
+PATH is a file, or a directory searched recursively for *.yml and *.pa.yaml,
+or an export: an app's .msapp or a solution .zip. An export's Src/*.pa.yaml
+is read into a temporary folder (every app in a solution) and removed after
+the run; findings name those files as <app>/<file>. To keep the files, use
+extract_msapp.py instead.
 
 Findings have one of four severities. Only "problem" makes the exit status 1:
 
@@ -32,8 +36,10 @@ type errors. It only catches what the skill already knows about.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import re
 import sys
+import tempfile
 from pathlib import Path
 from typing import Iterable, Iterator, NamedTuple
 
@@ -441,25 +447,81 @@ def check_file(path: Path, ctx: Context, validator=None) -> list[Finding]:
 
 
 # --- command line -------------------------------------------------------------
-def collect_files(paths: Iterable[str]) -> tuple[list[Path], list[str]]:
-    """Expand files and directories (recursively) into a sorted list; report bad paths."""
+ARCHIVE_SUFFIXES = (".msapp", ".zip")
+
+
+def load_extractor():
+    """Import the sibling extract_msapp.py by path (python3 -I leaves the script's folder off sys.path)."""
+    spec = importlib.util.spec_from_file_location("extract_msapp", HERE / "extract_msapp.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def extract_archive(path: Path, tmp: Path) -> tuple[dict[Path, str], list[str]]:
+    """Write every app's Src/*.pa.yaml from an export into `tmp`. Returns {file: label} and errors.
+
+    An app with no YAML source (a solution's older sample apps, say) is
+    skipped with a note on stderr, so the other apps are still checked.
+    """
+    ex = load_extractor()
+    labels: dict[Path, str] = {}
+    try:
+        apps = ex.list_apps(path)
+    except ex.ExtractError as exc:
+        return labels, [f"{path}: {exc}"]
+    errors: list[str] = []
+    for i, app in enumerate(apps):
+        try:
+            src = ex.read_src(path, app)
+        except ex.NoSourceError:
+            print(f"{path.name}: skipped {app.name}: no Src/*.pa.yaml (saved before Studio wrote YAML source)",
+                  file=sys.stderr)
+            continue
+        except ex.ExtractError as exc:
+            errors.append(f"{path}: {exc}")
+            continue
+        out = tmp / f"{i}-{app.name}"
+        for rel, text in src.items():
+            dest = out / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(text, encoding="utf-8")
+            labels[dest] = f"{app.name}/{rel}"
+    return labels, errors
+
+
+def collect_files(paths: Iterable[str], tmp: Path | None = None) -> tuple[list[Path], list[str], dict[Path, str]]:
+    """Expand files, directories (recursively) and exports into a sorted list; report bad paths.
+
+    Exports (.msapp, solution .zip) are extracted into `tmp`; the returned dict
+    gives the name to print for each extracted file.
+    """
     files: set[Path] = set()
     errors: list[str] = []
-    for raw in paths:
+    labels: dict[Path, str] = {}
+    for n, raw in enumerate(paths):
         p = Path(raw)
-        if p.is_dir():
+        if p.is_file() and p.suffix.lower() in ARCHIVE_SUFFIXES:
+            if tmp is None:
+                errors.append(f"{raw}: exports need a temporary folder")
+                continue
+            got, errs = extract_archive(p, tmp / str(n))
+            labels.update(got)
+            files.update(got)
+            errors += errs
+        elif p.is_dir():
             files.update(p.rglob("*.yml"))
             files.update(p.rglob("*.pa.yaml"))
         elif p.is_file():
             files.add(p)
         else:
             errors.append(f"{raw}: no such file or directory")
-    return sorted(files), errors
+    return sorted(files), errors, labels
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Check canvas app YAML against the skill's rules.")
-    ap.add_argument("paths", nargs="+", metavar="PATH", help="file or directory (searched recursively)")
+    ap.add_argument("paths", nargs="+", metavar="PATH", help="file, directory (searched recursively), .msapp or solution .zip")
     ap.add_argument("--schema", action="store_true", help="also validate structure against references/pa.schema.yaml (needs jsonschema)")
     ap.add_argument("--no-notes", action="store_true", help="hide previous-version notes")
     ap.add_argument("--no-a11y", action="store_true", help="hide accessibility warnings")
@@ -471,7 +533,12 @@ def main(argv: list[str]) -> int:
     args = parse_args(argv)
     hidden = {NOTE: args.no_notes, A11Y: args.no_a11y, WARN: args.no_warn}
 
-    files, errors = collect_files(args.paths)
+    with tempfile.TemporaryDirectory(prefix="check-canvas-") as tmp:
+        return run(args, hidden, Path(tmp))
+
+
+def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
+    files, errors, labels = collect_files(args.paths, tmp)
     for err in errors:
         print(err, file=sys.stderr)
     if not files:
@@ -491,7 +558,7 @@ def main(argv: list[str]) -> int:
             if hidden.get(finding.severity):
                 continue
             counts[finding.severity] += 1
-            print(f"{f.name}:{finding.line}: {PREFIX[finding.severity]}{finding.message}")
+            print(f"{labels.get(f, f.name)}:{finding.line}: {PREFIX[finding.severity]}{finding.message}")
     print(f"{len(files)} file(s) checked, {counts[PROBLEM]} problem(s), {counts[NOTE]} update note(s), "
           f"{counts[A11Y]} accessibility warning(s), {counts[WARN]} lint warning(s)")
     if errors:

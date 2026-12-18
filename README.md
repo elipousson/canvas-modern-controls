@@ -30,8 +30,8 @@ versions and properties; the tables here are the offline fallback.
 skills/canvas-modern-controls/
   SKILL.md              rules, control picker, sample screen (loaded when triggered)
   references/           per-control and per-topic notes, loaded on demand
-  scripts/              check_canvas_yaml.py, fluent_icons.txt
-tests/                  pytest suite for the checker
+  scripts/              check_canvas_yaml.py, extract_msapp.py, fluent_icons.txt
+tests/                  pytest suite for the scripts
 evals/trigger-evals.json  20 should/should-not-trigger prompts for description tuning
 ```
 
@@ -60,6 +60,26 @@ Exit 0 clean, 1 problems, 2 usage or I/O error (including no files found). It ch
 YAML syntax, classic controls, renamed properties, Studio-rejected properties, component
 rules, accessibility and lint warnings. It cannot see Power Fx type errors; Studio or
 `compile_canvas` remains the final check.
+
+A path can also be an app's `.msapp` or a solution `.zip`: the checker reads each app's
+`Src/*.pa.yaml` into a temporary folder, checks it, and names findings `<app>/<file>`.
+Apps with no YAML source (older sample apps in a solution) are skipped with a note.
+
+## Extracting an app
+
+```sh
+python3 -I skills/canvas-modern-controls/scripts/extract_msapp.py Solution_1_0_0_1.zip --list
+python3 -I skills/canvas-modern-controls/scripts/extract_msapp.py Solution_1_0_0_1.zip \
+  --app "My App" --out my-app --split-formulas
+```
+
+Writes the app's `Src/*.pa.yaml` (screens, `App.pa.yaml`, `Components/`) into a new or
+empty folder, using only the Python standard library; `--split-formulas` (which needs
+PyYAML) moves the named formulas into `App Formulas.fx`, and `--split PROPERTY=FILE`
+does the same for another App property. It drops Studio's editor state, a byte order
+mark and CRLF line endings, and refuses entries that would land outside the folder. It
+doesn't merge into an existing copy of the app; keeping a repo in step with Studio
+needs a sync step that compares files and keeps local edits.
 
 ## Credits and sources
 

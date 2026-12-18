@@ -1,6 +1,6 @@
 ---
 name: canvas-modern-controls
-description: Use before writing, editing, reviewing, or debugging any Power Apps canvas app source - .pa.yaml, screen/component .yml, or App Formulas .fx - so only current Modern* controls and property names are used (no Label@, Form@, Classic/*, Rectangle@, or pre-2026 Text@/Button@/TextInput@ versions). Also use for errors pasting YAML into Studio (PA1001, PA2108, PA2231), Studio's Accessibility checker, galleries, data grids, forms, toolbars, navigation, themes/App.Theme, Fluent icon names, responsive layout, and component definitions - even a one-control tweak or when the user only says "fix this Power Apps screen" or "add a screen". Works offline from files; use alongside the canvas-apps plugin when a Studio session is connected. Not for Power Automate, SharePoint list design, or Power Fx questions with no canvas YAML.
+description: Use before writing, editing, reviewing, or debugging any Power Apps canvas app source - .pa.yaml, screen/component .yml, or App Formulas .fx, or an exported .msapp or solution .zip - so only current Modern* controls and property names are used (no Label@, Form@, Classic/*, Rectangle@, or pre-2026 Text@/Button@/TextInput@ versions). Also use for errors pasting YAML into Studio (PA1001, PA2108, PA2231), Studio's Accessibility checker, galleries, data grids, forms, toolbars, navigation, themes/App.Theme, Fluent icon names, responsive layout, and component definitions - even a one-control tweak or when the user only says "fix this Power Apps screen" or "add a screen". Works offline from files; use alongside the canvas-apps plugin when a Studio session is connected. Not for Power Automate, SharePoint list design, or Power Fx questions with no canvas YAML.
 ---
 
 # Canvas App YAML: modern controls only
@@ -37,6 +37,29 @@ depend on it; layout, sizing and touch advice does.
 
 Accessibility (`accessibility.md`), including a visible label on every required
 input, applies to every device.
+
+## Starting from an exported app
+
+A solution `.zip` (Solutions > Export) or an app's `.msapp` holds the app's YAML
+in `Src/*.pa.yaml`. Don't unzip it by hand; first ask what the user wants:
+
+- **Audit or review only**: don't ask where to put anything. Pass the export
+  straight to the checker (`check_canvas_yaml.py app.msapp` or `solution.zip`);
+  it reads every app into a temporary folder and names findings `<app>/<file>`.
+  To read the screens yourself, extract to a temporary folder and say so.
+- **Keep or edit the source**: ask where to put the app's files, unless the user
+  already said, and whether to move the named formulas into `App Formulas.fx`.
+  Then run
+  `python3 -I <skill>/scripts/extract_msapp.py SOURCE --out DIR [--app NAME] [--split-formulas]`.
+  `--list` shows the apps in a solution; `--app` picks one (a solution with one
+  app needs none). `--split PROPERTY=FILE` moves another App property, such as
+  `StartScreen`, into its own `.fx` file. `DIR` must be new or empty; don't pass
+  `--force` (overwrite the export's files) without the user's say-so. The
+  checker skips `.fx` files, so split formulas aren't checked.
+
+The script writes into a fresh folder only. It doesn't merge an export into a
+folder that already holds the app's source; for that, the user needs their own
+sync step that compares files and keeps local edits.
 
 ## YAML rules that fail on paste
 
@@ -205,7 +228,7 @@ Open one when the task matches.
 
 ## Before handing back YAML
 
-1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files or folders>` (needs `pyyaml` and, for `--schema`, `jsonschema`). Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
+1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files, folders, .msapp or solution .zip>` (needs `pyyaml` and, for `--schema`, `jsonschema`). Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
 2. Colors come from `App.Theme.Colors` or a named color, not new `RGBA(...)`.
 3. Don't copy patterns from older files that still use classic controls.
 4. If a Canvas Authoring session is connected, run `compile_canvas` and use `describe_control` for controls not covered here. If not, say the YAML was only checked for syntax and the skill's rules.
