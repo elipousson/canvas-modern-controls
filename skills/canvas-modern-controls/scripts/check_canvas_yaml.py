@@ -2,7 +2,7 @@
 """Check Power Apps canvas YAML (.pa.yaml / screen .yml) against the skill's rules.
 
 Usage:
-    python3 -I check_canvas_yaml.py [--schema] [--no-notes] [--no-a11y] [--no-warn] PATH ...
+    python3 -I check_canvas_yaml.py [--schema] [--versions] [--app APP] [--no-notes] [--no-a11y] [--no-warn] PATH ...
 
 PATH is a file, or a directory searched recursively for *.yml and *.pa.yaml,
 or an export: an app's .msapp or a solution .zip. An export's Src/*.pa.yaml
@@ -20,14 +20,24 @@ Findings have one of four severities. Only "problem" makes the exit status 1:
            properties; non-record Default on tab lists/dropdowns; PresenceBadge
            in an avatar group's ItemPresence; invalid
            FluentIcon names; ' #' in a plain formula; YAML syntax (PA1001);
-           with --schema, structure that breaks Microsoft's pa.schema.yaml.
+           with --schema, structure that breaks Microsoft's pa.schema.yaml;
+           with --app, a control at a version the app doesn't already use.
   note     previous versions of modern controls (Text@0.0.x, ...). Still
            modern; update them in Studio (references/updates-2026.md).
+           Also, once per control type, an app on an older version than the
+           newest in references/control-versions.json (or a newer one).
   a11y     static approximations of Studio's Accessibility checker
            (references/accessibility.md).
   warn     performance/copy-paste lint: CountRows(gallery.AllItems), data
            mutated inside ForAll, a formula naming a control that exists only
-           in another file of the same folder.
+           in another file of the same folder; one control type at two
+           versions in one app.
+
+Versions are compared per app: each PATH is one app (each app in an export is
+its own). --app APP adds an existing app (folder or export) as the baseline:
+the PATHs are then checked as part of that app, so a new screen or snippet
+must use a version the app already has. APP's own files aren't reported.
+--versions also prints each app's versions against the newest known.
 
 Exit status: 0 clean, 1 problems found, 2 usage or I/O error (including "no
 files found", so an empty glob cannot pass silently).
@@ -471,6 +481,64 @@ def load_extractor():
     return module
 
 
+@functools.cache
+def load_versions():
+    """Import the sibling control_versions.py by path."""
+    spec = importlib.util.spec_from_file_location("control_versions", HERE / "control_versions.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def version_findings(groups: dict[str, list[Path]], baseline: list[Path] | None = None
+                     ) -> tuple[dict[Path, list[Finding]], dict[str, list]]:
+    """Mixed-version problems and update notes, per app. Returns findings by file and uses by app."""
+    cv = load_versions()
+    known = cv.load_known()
+    base_uses, _ = cv.scan_files(baseline or [])
+    out: dict[Path, list[Finding]] = {}
+    uses_by_app: dict[str, list] = {}
+    for app, files in groups.items():
+        mine, _ = cv.scan_files(files)  # unreadable files are reported by check_file
+        uses_by_app[app] = base_uses + mine
+        counts = cv.versions_in_use(base_uses + mine)
+        base_counts = cv.versions_in_use(base_uses)  # with --app, the existing app's version wins
+        first: dict[tuple[str, str], object] = {}
+        for u in mine:
+            if not (baseline and u.name in base_counts):  # the app's own versions aren't the snippet's to update
+                first.setdefault((u.name, u.version), u)
+            if baseline and u.name in base_counts:
+                # New YAML for an existing app: use a version the app already has.
+                if u.version not in base_counts[u.name]:
+                    on = cv.app_version(base_counts[u.name])
+                    out.setdefault(u.path, []).append(Finding(u.line, PROBLEM, (
+                        f"{u.name}@{u.version}, but the app uses {u.name}@{on} ({base_counts[u.name][on]}x). "
+                        f"Use @{on}: pasting another version can make Studio report valid properties as unknown "
+                        "(references/control-versions.json)")))
+                continue
+            c = counts[u.name]
+            if len(c) > 1:
+                on = cv.app_version(c)
+                if u.version != on:
+                    out.setdefault(u.path, []).append(Finding(u.line, WARN, (
+                        f"{u.name}@{u.version}, but this app mostly uses {u.name}@{on} ({c[on]}x). Studio exports "
+                        "can mix versions, but write new YAML at one version; update the control in Studio to "
+                        "line them up (references/control-versions.json)")))
+        for (name, version), u in first.items():
+            k = known.get(name)
+            if k is None or cv.vkey(version) == cv.vkey(k.latest):
+                continue
+            if cv.vkey(version) < cv.vkey(k.latest):
+                move = k.older.get(version, cv.UNCHECKED)
+                msg = (f"{name}@{version}: @{k.latest} is the newest known ({k.describe()}; move is {move}). "
+                       "Update it in Studio and sync; for YAML not in an app yet, control_versions.py --upgrade")
+            else:
+                msg = (f"{name}@{version} is newer than the skill's list (@{k.latest}); "
+                       "add it to references/control-versions.json")
+            out.setdefault(u.path, []).append(Finding(u.line, NOTE, msg))
+    return out, uses_by_app
+
+
 def extract_archive(path: Path, tmp: Path) -> tuple[dict[Path, str], list[str]]:
     """Write every app's Src/*.pa.yaml from an export into `tmp`. Returns {file: label} and errors.
 
@@ -512,11 +580,13 @@ def _extract_apps(ex, export, path: Path, tmp: Path, labels: dict[Path, str]) ->
     return labels, errors
 
 
-def collect_files(paths: Iterable[str], tmp: Path | None = None) -> tuple[list[Path], list[str], dict[Path, str]]:
+def collect_files(paths: Iterable[str], tmp: Path | None = None,
+                  groups: dict[str, list[Path]] | None = None) -> tuple[list[Path], list[str], dict[Path, str]]:
     """Expand files, directories (recursively) and exports into a sorted list; report bad paths.
 
     Exports (.msapp, solution .zip) are extracted into `tmp`; the returned dict
-    gives the name to print for each extracted file.
+    gives the name to print for each extracted file. If `groups` is given, it
+    is filled with app name -> files: one app per PATH, one per app in an export.
     """
     files: set[Path] = set()
     errors: list[str] = []
@@ -531,11 +601,18 @@ def collect_files(paths: Iterable[str], tmp: Path | None = None) -> tuple[list[P
             labels.update(got)
             files.update(got)
             errors += errs
+            if groups is not None:
+                for f, label in got.items():
+                    groups.setdefault(f"{raw}: {label.split('/')[0]}", []).append(f)
         elif p.is_dir():
-            files.update(p.rglob("*.yml"))
-            files.update(p.rglob("*.pa.yaml"))
+            found = set(p.rglob("*.yml")) | set(p.rglob("*.pa.yaml"))
+            files.update(found)
+            if groups is not None and found:
+                groups.setdefault(raw, []).extend(sorted(found))
         elif p.is_file():
             files.add(p)
+            if groups is not None:
+                groups.setdefault(raw, []).append(p)
         else:
             errors.append(f"{raw}: no such file or directory")
     return sorted(files), errors, labels
@@ -545,6 +622,8 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Check canvas app YAML against the skill's rules.")
     ap.add_argument("paths", nargs="+", metavar="PATH", help="file, directory (searched recursively), .msapp or solution .zip")
     ap.add_argument("--schema", action="store_true", help="also validate structure against references/pa.schema.yaml (needs jsonschema)")
+    ap.add_argument("--versions", action="store_true", help="print each app's control versions against the newest known")
+    ap.add_argument("--app", metavar="APP", help="existing app (folder, .msapp or solution .zip) whose versions the PATHs must match")
     ap.add_argument("--no-notes", action="store_true", help="hide previous-version notes")
     ap.add_argument("--no-a11y", action="store_true", help="hide accessibility warnings")
     ap.add_argument("--no-warn", action="store_true", help="hide lint warnings")
@@ -560,7 +639,17 @@ def main(argv: list[str]) -> int:
 
 
 def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
-    files, errors, labels = collect_files(args.paths, tmp)
+    groups: dict[str, list[Path]] = {}
+    files, errors, labels = collect_files(args.paths, tmp, groups)
+    baseline: list[Path] = []
+    if getattr(args, "app", None):
+        baseline, app_errors, _ = collect_files([args.app], tmp / "app")
+        errors += app_errors
+        if not baseline and not app_errors:
+            errors.append(f"{args.app}: no .yml or .pa.yaml files found")
+        checked = set(files)
+        baseline = [f for f in baseline if f not in checked]
+        groups = {f"{args.app} (with {', '.join(args.paths)})": files}
     for err in errors:
         print(err, file=sys.stderr)
     if not files:
@@ -574,15 +663,21 @@ def run(args: argparse.Namespace, hidden: dict[str, bool], tmp: Path) -> int:
             print(f"schema check skipped: {reason}", file=sys.stderr)
 
     ctx = Context(files)
+    by_file, uses_by_app = version_findings(groups, baseline)
     counts = {PROBLEM: 0, NOTE: 0, A11Y: 0, WARN: 0}
     for f in files:
-        for finding in check_file(f, ctx, validator):
+        for finding in sorted(set(check_file(f, ctx, validator)) | set(by_file.get(f, []))):
             if hidden.get(finding.severity):
                 continue
             counts[finding.severity] += 1
             print(f"{labels.get(f, f.name)}:{finding.line}: {PREFIX[finding.severity]}{finding.message}")
     print(f"{len(files)} file(s) checked, {counts[PROBLEM]} problem(s), {counts[NOTE]} update note(s), "
           f"{counts[A11Y]} accessibility warning(s), {counts[WARN]} lint warning(s)")
+    if getattr(args, "versions", False):
+        cv = load_versions()
+        for app, uses in uses_by_app.items():
+            print(f"\nControl versions: {app}")
+            print("\n".join(cv.table(uses)) or "  (no controls)")
     if errors:
         return 2
     return 1 if counts[PROBLEM] else 0

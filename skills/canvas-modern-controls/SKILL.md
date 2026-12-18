@@ -104,11 +104,13 @@ Versions in Microsoft's examples lag Studio; if Studio shows a newer one, use it
 
 **Enum names.** Don't build an enum type name from the control name; the same property name can use different enums (`Appearance` is `ButtonAppearance` on a button, `BadgeAppearance` on a badge and plain `Appearance` on inputs). Use the names and members this skill documents (`ButtonAppearance`, `BadgeIntent`, `TabListAppearance`, ...). For anything it doesn't cover, copy the `Enum name:` line from `describe_control` or Studio's autocomplete. Quote a name that contains a dot or space (`='ButtonCanvas.Appearance'.Primary`) and a member that isn't a simple identifier (`=DecimalPrecision.'2'`).
 
-**Which version wins.** The versions pinned in this skill are an offline fallback. In this order:
+**Which version wins.** The versions pinned in this skill are an offline fallback; the newest version known for each control, and whether moving to it is safe, is in `references/control-versions.json`. In this order:
 
 1. When a Canvas Authoring session is connected, copy `Control:` (and any `Variant` or component keywords) exactly from `describe_control`. Don't add, drop or change an `@version` by hand: every instance of a control type must use the same version, and a mismatch makes Studio bind the older template and report valid properties as unknown (for example "Unknown property 'Color' for control type 'Text'").
-2. In an existing app, match the version the app already uses for that control type.
-3. Otherwise use the version in this skill, and say it wasn't checked against Studio.
+2. In an existing app, match the version the app already uses for that control type: run the checker with `--app <app folder or export>` on the new YAML (it reports any other version as a problem), or `--versions` to list the app's versions. Studio exports can already mix two versions of one control (the checker warns); either is fine for new YAML.
+3. Otherwise use the newest version in `control-versions.json`, and say whether it came from a Studio insert or only from Learn.
+
+To move an app to a newer version, update the control in Studio (it updates every instance and migrates properties) and sync the files. `scripts/control_versions.py --upgrade NAME PATH` (dry run unless `--write`) rewrites the version in every file at once; use it for YAML that isn't in an app yet or to catch files up after Studio, never in place of the Studio update. It refuses a move the list marks `renames`. When Studio inserts a newer version than the list has, update `control-versions.json`.
 
 ## Sample screen
 
@@ -238,7 +240,7 @@ Open one when the task matches.
 
 ## Before handing back YAML
 
-1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files, folders, .msapp or solution .zip>` (needs `pyyaml` and, for `--schema`, `jsonschema`). Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
+1. Run `python3 -I <skill>/scripts/check_canvas_yaml.py --schema <files, folders, .msapp or solution .zip>` (needs `pyyaml` and, for `--schema`, `jsonschema`); for new YAML going into an existing app, add `--app <app folder or export>`. Fix every problem. "note" lines are older control versions (leave in existing screens), `a11y:` lines map to Studio's Accessibility checker, `warn:` lines are performance and copy-paste lint. It cannot see Power Fx type errors.
 2. Colors come from `App.Theme.Colors` or a named color, not new `RGBA(...)`.
 3. Don't copy patterns from older files that still use classic controls.
 4. If a Canvas Authoring session is connected, run `compile_canvas` and use `describe_control` for controls not covered here. If not, say the YAML was only checked for syntax and the skill's rules.

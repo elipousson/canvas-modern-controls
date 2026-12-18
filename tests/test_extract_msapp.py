@@ -220,7 +220,8 @@ def test_checker_reads_every_app_in_solution(solution, capsys):
     assert checker.main([str(solution)]) == 1
     out = capsys.readouterr().out
     assert "dop_projectappstaging_b2/Home.pa.yaml:5:" in out
-    assert "dop_projectapp_a1/Home.pa.yaml" not in out
+    # The clean app has no problems; only the "newer version known" note.
+    assert not [l for l in out.splitlines() if l.startswith("dop_projectapp_a1/") and ": note: " not in l]
     assert "6 file(s) checked" in out
 
 

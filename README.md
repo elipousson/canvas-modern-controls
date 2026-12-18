@@ -30,7 +30,7 @@ versions and properties; the tables here are the offline fallback.
 skills/canvas-modern-controls/
   SKILL.md              rules, control picker, sample screen (loaded when triggered)
   references/           per-control and per-topic notes, loaded on demand
-  scripts/              check_canvas_yaml.py, extract_msapp.py, fluent_icons.txt
+  scripts/              check_canvas_yaml.py, control_versions.py, extract_msapp.py, fluent_icons.txt
 tests/                  pytest suite for the scripts
 evals/trigger-evals.json  20 should/should-not-trigger prompts for description tuning
 ```
@@ -64,6 +64,31 @@ rules, accessibility and lint warnings. It cannot see Power Fx type errors; Stud
 A path can also be an app's `.msapp` or a solution `.zip`: the checker reads each app's
 `Src/*.pa.yaml` into a temporary folder, checks it, and names findings `<app>/<file>`.
 Apps with no YAML source (older sample apps in a solution) are skipped with a note.
+
+## Control versions
+
+`references/control-versions.json` lists the newest version of each control the skill
+knows, where it was seen (a Studio insert, or only a Learn example), and whether moving
+up from an older version renames properties.
+
+```sh
+# A new screen or snippet must use versions the app already has
+python3 -I skills/canvas-modern-controls/scripts/check_canvas_yaml.py --app app/ new-screen.yml
+# The app's versions against the newest known
+python3 -I skills/canvas-modern-controls/scripts/check_canvas_yaml.py --versions app/
+# Move every ModernText in a folder to the newest known version (dry run without --write)
+python3 -I skills/canvas-modern-controls/scripts/control_versions.py --upgrade ModernText --write screens/
+```
+
+Each PATH is checked as its own app (each app in an export too). In an app, an older
+version than the newest known is a note, once per control type; two versions of one
+control is a warning, since Studio's own exports can do that. With `--app`, a control in
+the new YAML at a version the app doesn't have is a problem.
+
+`control_versions.py` edits text, not the app. For files synced from Studio, update the
+control in Studio first (it migrates properties), then sync. It changes every file or
+none, refuses downgrades and moves marked `renames`, warns on moves not yet checked in
+Studio, won't touch an `.msapp` or `.zip`, and uses only the Python standard library.
 
 ## Extracting an app
 
