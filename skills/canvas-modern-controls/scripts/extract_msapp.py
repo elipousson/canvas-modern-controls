@@ -1,25 +1,60 @@
 #!/usr/bin/env python3
-"""Extract a canvas app's YAML source (Src/*.pa.yaml) from an export.
+"""Extract a canvas app's source from an export: YAML, Studio's files, a data catalog.
 
 Usage:
     python3 -I extract_msapp.py SOURCE --list
     python3 -I extract_msapp.py SOURCE --out DIR [--app NAME] [--split-formulas]
-                                [--split PROPERTY=FILE ...] [--force]
+                                [--split PROPERTY=FILE ...] [--flows]
+                                [--no-catalog] [--no-studio-files]
+                                [--summary PATH | --no-summary] [--force]
 
 SOURCE is a solution .zip (Solutions > Export) or an app's .msapp (File > Save
 as > This computer, or the CanvasApps/ folder of an unpacked solution). An
 .msapp is a zip file, so no Microsoft tooling is needed.
 
 --list prints the apps in SOURCE (logical name, display name, version).
---out writes the app's Src/ files into DIR: App.pa.yaml, one .pa.yaml per
-screen, Components/*.pa.yaml. DIR must be new or empty unless --force, which
-overwrites the files the export has and leaves every other file alone.
-Studio's editor state (Src/_EditorState*) and the rest of the .msapp (assets,
-data source definitions) are not written. Line endings become LF and a UTF-8
-byte order mark is dropped; nothing else in the text changes.
-
 --app picks one app from a solution with several (logical name, display name,
 or part of the logical name). A solution with one app needs no --app.
+
+--out writes into DIR, which must be new or empty unless --force (overwrite
+the files the export has; every other file is left alone):
+
+  *.pa.yaml, Components/   the app's Src/ files: App.pa.yaml, one file per
+                           screen, one per component. Line endings become LF
+                           and a byte order mark is dropped; nothing else
+                           changes. Studio's editor state is left out.
+  References/, Properties.json, Header.json
+                           Studio's own files, copied unchanged, one file
+                           each as Studio keeps them (--no-studio-files: skip).
+  data-catalog.json        what formulas can name, digested from
+                           References/DataSources.json (--no-catalog: skip):
+                           each table with its columns (the name formulas use,
+                           internal name, type, read-only), Dataverse choices,
+                           each flow and connector added to the app with its
+                           inputs in call order, what it returns, and a `call`
+                           line such as UploadProjectFile.Run(ProjectID,
+                           EstimateID, {file: ...}) (required inputs
+                           positional, optional ones in a last record); from a
+                           solution, the environment variables (no secret
+                           values) and the variable each table is bound to.
+  flows/                   with --flows (a solution .zip only): every cloud
+                           flow as flows/<name>.json, unchanged apart from
+                           indentation, and flows/index.json with each flow's
+                           state, trigger, inputs, returned fields, actions,
+                           connections, whether it is added to the app, and
+                           which files call <flow>.Run(.
+  export-summary.md        unless --no-summary or --summary PATH: the export
+                           file and its modified time, the solution version,
+                           when the app was last saved in Studio, when and by
+                           which version of this script it was extracted, the
+                           screen size, a map of the files, and warnings (a
+                           flow called but not added to the app, errors Studio
+                           saved with the app).
+
+--summary PATH writes the summary somewhere other than DIR, for a project that
+keeps no Markdown in its app folder: PATH is a .md file, or an existing folder
+to put export-summary.md in. Like --out, an existing file there is replaced
+only with --force. The summary then says where DIR is, relative to itself.
 
 --split-formulas moves App.Properties.Formulas out of App.pa.yaml into
 "App Formulas.fx" (the formula without its leading "="). --split PROPERTY=FILE
@@ -31,17 +66,25 @@ split off when the goal is only an audit. Splitting needs PyYAML.
 Exit status: 0 done, 2 usage or I/O error.
 
 Also importable: list_apps(), read_src() and safe_relpath() are used by
-check_canvas_yaml.py to check an export without writing it anywhere.
+check_canvas_yaml.py to check an export without writing it anywhere;
+read_data_sources(), read_environment_variables(), read_solution_flows(),
+read_studio_files() and read_solution_manifest() return the data above.
 """
 from __future__ import annotations
 
+__version__ = "0.1.0"
+
 import argparse
 import io
+import json
+import os
 import re
 import sys
 import zipfile
+from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import NamedTuple
+from typing import Iterable, Iterator, NamedTuple
 from xml.etree import ElementTree
 
 # Studio's editor state; not app source.
@@ -162,35 +205,50 @@ def _to_text(raw: bytes) -> str:
     return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
+@contextmanager
+def _open_app(path: Path, app: App | None) -> Iterator[zipfile.ZipFile]:
+    """The app's .msapp as an open zip: the file itself, or the entry inside a solution."""
+    with _open_zip(path) as outer:
+        if app is None or app.entry is None:
+            yield outer
+            return
+        info = outer.getinfo(app.entry)
+        if info.file_size > 20 * MAX_ENTRY_BYTES:
+            raise ExtractError(f"{app.entry}: {info.file_size} bytes; too large to be an app")
+        with zipfile.ZipFile(io.BytesIO(outer.read(info))) as inner:
+            yield inner
+
+
+def _read_json(zf: zipfile.ZipFile, name: str):
+    """A JSON entry, matching / or \\ separators; None if absent."""
+    want = name.replace("\\", "/").lower()
+    for info in zf.infolist():
+        if info.filename.replace("\\", "/").lower() == want:
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to read")
+            return json.loads(zf.read(info).decode("utf-8-sig"))
+    return None
+
+
 def read_src(source: str | Path, app: App | None = None) -> dict[str, str]:
     """Src/*.pa.yaml of one app as {relative path: text}. `app` from list_apps(); None for a bare .msapp."""
     path = Path(source)
-    with _open_zip(path) as outer:
-        if app is not None and app.entry is not None:
-            info = outer.getinfo(app.entry)
-            if info.file_size > 20 * MAX_ENTRY_BYTES:
-                raise ExtractError(f"{app.entry}: {info.file_size} bytes; too large to be an app")
-            inner = zipfile.ZipFile(io.BytesIO(outer.read(info)))
-        else:
-            inner = outer
-        out: dict[str, str] = {}
-        unsafe: list[str] = []
-        with inner:
-            for info in inner.infolist():
-                if info.is_dir() or not SRC_ENTRY.match(info.filename):
-                    continue
-                if _is_skipped(info.filename):
-                    continue
-                rel = safe_relpath(info.filename)
-                if rel is None:
-                    unsafe.append(info.filename)
-                    continue
-                if info.file_size > MAX_ENTRY_BYTES:
-                    raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to be a source file")
-                try:
-                    out[str(rel)] = _to_text(inner.read(info))
-                except UnicodeDecodeError as exc:
-                    raise ExtractError(f"{info.filename}: not UTF-8 text ({exc})") from exc
+    out: dict[str, str] = {}
+    unsafe: list[str] = []
+    with _open_app(path, app) as inner:
+        for info in inner.infolist():
+            if info.is_dir() or not SRC_ENTRY.match(info.filename) or _is_skipped(info.filename):
+                continue
+            rel = safe_relpath(info.filename)
+            if rel is None:
+                unsafe.append(info.filename)
+                continue
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to be a source file")
+            try:
+                out[str(rel)] = _to_text(inner.read(info))
+            except UnicodeDecodeError as exc:
+                raise ExtractError(f"{info.filename}: not UTF-8 text ({exc})") from exc
     if unsafe:
         raise ExtractError(f"refusing entries that would be written outside the output folder: {', '.join(unsafe)}")
     if not out:
@@ -198,6 +256,612 @@ def read_src(source: str | Path, app: App | None = None) -> dict[str, str]:
             f"{app.name if app else path.name}: no Src/*.pa.yaml in this app. It may have been saved "
             "before Studio added YAML source; open it in Studio, save it, and export it again")
     return dict(sorted(out.items()))
+
+
+# --- data sources (References/DataSources.json) -------------------------------
+WADL_NS = "{http://wadl.dev.java.net/2009/02}"
+SIENA_NS = "{http://schemas.microsoft.com/MicrosoftProjectSiena/WADL/2014/11}"
+FLOW_API = "shared_logicflows"
+# Environment variable types (environmentvariabledefinition.xml <type>).
+ENV_VAR_TYPES = {
+    "100000000": "String", "100000001": "Number", "100000002": "Boolean",
+    "100000003": "JSON", "100000004": "Data source", "100000005": "Secret",
+}
+CATALOG_FILE = "data-catalog.json"
+SUMMARY_FILE = "export-summary.md"
+FLOWS_DIR = "flows"
+REFERENCES_DIR = "References"
+# Top-level .msapp files copied unchanged next to the source.
+STUDIO_TOP_FILES = ("Properties.json", "Header.json")
+
+
+def _api_name(api_id: str | None) -> str:
+    return (api_id or "").rstrip("/").split("/")[-1]
+
+
+def _sharepoint_like_table(ds: dict) -> dict:
+    """A connector table (SharePoint, SQL, Excel, ...): columns from the connector's schema."""
+    mapping = ds.get("ConnectedDataSourceInfoNameMapping") or {}
+    schema_props: dict = {}
+    for raw in (ds.get("DataEntityMetadataJson") or {}).values():
+        try:
+            meta = json.loads(raw) if isinstance(raw, str) else raw
+            schema_props = meta["schema"]["items"]["properties"]
+        except (ValueError, KeyError, TypeError):
+            pass
+    columns = []
+    for internal in dict.fromkeys([*mapping, *schema_props]):
+        prop = schema_props.get(internal, {})
+        col = {"name": mapping.get(internal, prop.get("title", internal)), "internal": internal}
+        if "type" in prop:
+            col["type"] = prop["type"]
+        if "format" in prop:
+            col["format"] = prop["format"]
+        if prop.get("x-ms-permission") == "read-only":
+            col["read_only"] = True
+        columns.append(col)
+    table = {"name": ds["Name"], "connector": _api_name(ds.get("ApiId")),
+             "dataset": ds.get("DatasetName"), "table": ds.get("TableName"),
+             "writable": ds.get("IsWritable"), "columns": columns}
+    return {k: v for k, v in table.items() if v is not None}
+
+
+def _label(node) -> str | None:
+    try:
+        return node["UserLocalizedLabel"]["Label"]
+    except (KeyError, TypeError):
+        return None
+
+
+def _dataverse_table(ds: dict) -> dict:
+    mapping = ds.get("NativeCDSDataSourceInfoNameMapping") or {}
+    attrs = []
+    try:
+        td = ds["TableDefinition"]
+        td = json.loads(td) if isinstance(td, str) else td
+        em = td["EntityMetadata"]
+        em = json.loads(em) if isinstance(em, str) else em
+        attrs = em.get("Attributes", [])
+    except (ValueError, KeyError, TypeError):
+        pass
+    columns = []
+    for a in attrs:
+        logical = a.get("LogicalName")
+        name = mapping.get(logical) or _label(a.get("DisplayName"))
+        if not logical or not name:
+            continue  # virtual columns with no name formulas can use
+        col = {"name": name, "internal": logical, "type": a.get("AttributeType")}
+        level = (a.get("RequiredLevel") or {}).get("Value")
+        if level in ("ApplicationRequired", "SystemRequired"):
+            col["required"] = True
+        if a.get("IsValidForCreate") is False and a.get("IsValidForUpdate") is False:
+            col["read_only"] = True
+        if a.get("IsPrimaryName"):
+            col["primary_name"] = True
+        columns.append(col)
+    table = {"name": ds["Name"], "connector": "dataverse", "table": ds.get("LogicalName"),
+             "entity_set": ds.get("EntitySetName"), "writable": ds.get("IsWritable"),
+             "columns": sorted(columns, key=lambda c: c["name"].lower())}
+    return {k: v for k, v in table.items() if v is not None}
+
+
+def _choice(ds: dict) -> dict:
+    return {"name": ds.get("DisplayName", ds["Name"]), "table": ds.get("RelatedEntityName"),
+            "column": ds.get("RelatedColumnInvariantName"),
+            "options": list((ds.get("OptionSetInfoNameMapping") or {}).values())}
+
+
+def _wadl_types(root) -> dict[str, dict]:
+    """jsonTypes objects in a WADL: {type name: {property: type or nested type name}}."""
+    types: dict[str, dict] = {}
+    for jt in root.iter(f"{SIENA_NS}jsonTypes"):
+        for obj in jt:
+            if obj.tag == f"{SIENA_NS}object":
+                types[obj.get("name")] = {p.get("name"): p.get("type") or p.get("typeRef")
+                                          for p in obj if p.tag == f"{SIENA_NS}property"}
+            elif obj.get("name"):
+                types[obj.get("name")] = obj.tag.replace(SIENA_NS, "")
+    return types
+
+
+def _wadl_shape(type_name: str | None, types: dict, depth: int = 0):
+    """A readable shape for a WADL type: "string", or {field: shape} for a record."""
+    if not type_name:
+        return None
+    local = type_name.split(":")[-1]
+    found = types.get(local)
+    if isinstance(found, dict) and depth < 4:
+        return {k: _wadl_shape(v, types, depth + 1) for k, v in found.items()}
+    if isinstance(found, str):
+        return found
+    return local
+
+
+def _service(ds: dict) -> dict:
+    """A flow or connector: its operations, with inputs in call order and the response fields."""
+    out = {"name": ds["Name"], "connector": _api_name(ds.get("ApiId"))}
+    xml = (ds.get("WadlMetadata") or {}).get("WadlXml")
+    if not xml:
+        return out
+    try:
+        root = ElementTree.fromstring(xml)
+    except ElementTree.ParseError:
+        return out
+    types = _wadl_types(root)
+    ops = []
+    for method in root.iter(f"{WADL_NS}method"):
+        inputs = []
+        for rep in method.iter(f"{WADL_NS}representation"):
+            if rep.get("element"):
+                continue  # a response
+            for p in rep.iter(f"{WADL_NS}param"):
+                doc = p.find(f"{WADL_NS}doc")
+                item = {"name": p.get("name"), "type": _wadl_shape(p.get("type"), types),
+                        "required": p.get("required") == "true"}
+                if doc is not None and doc.get("title"):
+                    item["title"] = doc.get("title")
+                inputs.append(item)
+        request = method.find(f"{WADL_NS}request")
+        for p in (request.findall(f"{WADL_NS}param") if request is not None else []):
+            if p.get("style") == "query" and not p.get("fixed"):  # a connector's query options
+                inputs.append({"name": p.get("name"), "type": _wadl_shape(p.get("type"), types),
+                               "required": p.get("required") == "true"})
+        returns = None
+        for resp in method.iter(f"{WADL_NS}response"):
+            for rep in resp.iter(f"{WADL_NS}representation"):
+                if rep.get("element"):
+                    returns = _wadl_shape(rep.get("element"), types)
+        op = {"operation": method.get("id"), "inputs": inputs}
+        if returns:
+            op["returns"] = returns
+        op["call"] = _call(ds["Name"], method.get("id"), inputs)
+        ops.append(op)
+    if out["connector"] == FLOW_API and len(ops) == 1:
+        out.update({k: v for k, v in ops[0].items() if k != "operation"})
+        if ds.get("WorkflowEntityId"):
+            out["workflow_id"] = ds["WorkflowEntityId"]
+    else:
+        out["operations"] = ops
+    return out
+
+
+def _call(source: str, op: str | None, inputs: list[dict]) -> str:
+    """How a formula calls the operation: required inputs in order, optional ones in a last record."""
+    name = f"'{source}'" if re.search(r"[^\w]", source) else source
+    req = [i.get("title") or i["name"] for i in inputs if i["required"]]
+    opt = [i["name"] for i in inputs if not i["required"]]
+    args = list(req) + (["{" + ", ".join(f"{o}: ..." for o in opt) + "}"] if opt else [])
+    return f"{name}.{op or 'Run'}({', '.join(args)})"
+
+
+def read_data_sources(source: str | Path, app: App | None = None) -> dict:
+    """What the app's formulas can name: tables and their columns, choices, flows and connectors.
+
+    Read from the .msapp's References/DataSources.json; sample data Studio adds
+    for new controls is left out. Missing or unreadable metadata gives empty lists.
+    """
+    with _open_app(Path(source), app) as zf:
+        try:
+            raw = _read_json(zf, "References/DataSources.json") or {}
+        except ValueError:
+            raw = {}
+    tables, choices, flows, connectors = [], [], [], []
+    for ds in raw.get("DataSources", []):
+        kind = ds.get("Type")
+        try:
+            if ds.get("IsSampleData") or kind in ("StaticDataSourceInfo", "ViewInfo"):
+                continue
+            if kind == "ConnectedDataSourceInfo":
+                tables.append(_sharepoint_like_table(ds))
+            elif kind == "NativeCDSDataSourceInfo":
+                tables.append(_dataverse_table(ds))
+            elif kind == "OptionSetInfo":
+                choices.append(_choice(ds))
+            elif kind == "ServiceInfo":
+                svc = _service(ds)
+                (flows if svc["connector"] == FLOW_API else connectors).append(svc)
+        except (KeyError, TypeError, AttributeError):
+            continue  # an entry in a shape this script doesn't know; skip it rather than fail
+    out = {"tables": sorted(tables, key=lambda t: t["name"].lower())}
+    if choices:
+        out["choices"] = sorted(choices, key=lambda c: c["name"].lower())
+    out["flows"] = sorted(flows, key=lambda f: f["name"].lower())
+    if connectors:
+        out["connectors"] = sorted(connectors, key=lambda c: c["name"].lower())
+    return out
+
+
+# --- solution: environment variables and flows ---------------------------------
+def _is_solution(zf: zipfile.ZipFile) -> bool:
+    return "customizations.xml" in zf.namelist()
+
+
+def read_environment_variables(source: str | Path) -> list[dict]:
+    """Environment variable definitions in a solution (values left out for secrets)."""
+    path = Path(source)
+    out = []
+    with _open_zip(path) as zf:
+        if not _is_solution(zf):
+            return out
+        names = zf.namelist()
+        for name in names:
+            parts = name.split("/")
+            if len(parts) != 3 or parts[0].lower() != "environmentvariabledefinitions" \
+                    or parts[2].lower() != "environmentvariabledefinition.xml":
+                continue
+            try:
+                root = ElementTree.fromstring(zf.read(name))
+            except ElementTree.ParseError:
+                continue
+            type_code = (root.findtext("type") or "").strip()
+            var = {
+                "schema_name": root.get("schemaname") or parts[1],
+                "display_name": (root.find("displayname").get("default")
+                                 if root.find("displayname") is not None else None),
+                "type": ENV_VAR_TYPES.get(type_code, type_code or None),
+                "connector": _api_name(root.findtext("apiid")) or None,
+                "parameter": root.findtext("parameterkey"),
+                "parent": root.findtext("parentdefinitionid/schemaname"),
+            }
+            secret = (root.findtext("secretstore") or "0").strip() == "1" or type_code == "100000005"
+            values = f"{parts[0]}/{parts[1]}/environmentvariablevalues.json"
+            if not secret and values in names:
+                try:
+                    v = json.loads(zf.read(values).decode("utf-8-sig"))
+                    var["value"] = v["environmentvariablevalues"]["environmentvariablevalue"]["value"]
+                except (ValueError, KeyError, TypeError):
+                    pass
+            out.append({k: v for k, v in var.items() if v is not None})
+    return sorted(out, key=lambda v: (v.get("display_name") or v["schema_name"]).lower())
+
+
+def _dict(x) -> dict:
+    return x if isinstance(x, dict) else {}
+
+
+def _flow_actions(actions, prefix: str = "") -> list[dict]:
+    """Every action in a flow definition, nested ones (in scopes, conditions, loops) included."""
+    out = []
+    for name, act in _dict(actions).items():
+        act = _dict(act)
+        item = {"name": prefix + name, "type": act.get("type")}
+        host = _dict(_dict(act.get("inputs")).get("host"))
+        if host.get("operationId"):
+            item["operation"] = f"{_api_name(host.get('apiId') or host.get('connectionName'))}/{host['operationId']}"
+        out.append(item)
+        out += _flow_actions(act.get("actions"), f"{prefix}{name} > ")
+        out += _flow_actions(_dict(act.get("else")).get("actions"), f"{prefix}{name} > else > ")
+        for case, body in _dict(act.get("cases")).items():
+            out += _flow_actions(_dict(body).get("actions"), f"{prefix}{name} > {case} > ")
+    return out
+
+
+def _flow_response(actions):
+    """The fields a flow returns to Power Apps (its Response action's body schema)."""
+    for act in _dict(actions).values():
+        act = _dict(act)
+        if act.get("type") == "Response":
+            props = _dict(_dict(_dict(act.get("inputs")).get("schema")).get("properties"))
+            return {k: _dict(v).get("type") for k, v in props.items()} or None
+        nested = _flow_response(act.get("actions")) or _flow_response(_dict(act.get("else")).get("actions"))
+        if nested:
+            return nested
+    return None
+
+
+def read_solution_flows(source: str | Path) -> list[dict]:
+    """Cloud flows in a solution: {name, id, state, file text, summary}."""
+    path = Path(source)
+    flows = []
+    with _open_zip(path) as zf:
+        if not _is_solution(zf):
+            raise ExtractError(f"{path.name}: flows are only in a solution .zip, not in an .msapp")
+        try:
+            root = ElementTree.parse(zf.open("customizations.xml")).getroot()
+        except ElementTree.ParseError as exc:
+            raise ExtractError(f"customizations.xml: {exc}") from exc
+        names = set(zf.namelist())
+        for wf in root.iter("Workflow"):
+            json_file = (wf.findtext("JsonFileName") or "").lstrip("/")
+            if json_file not in names:
+                continue  # classic workflows and business rules have no JSON definition
+            info = zf.getinfo(json_file)
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise ExtractError(f"{json_file}: {info.file_size} bytes; too large to read")
+            try:
+                doc = json.loads(zf.read(info).decode("utf-8-sig"))
+            except ValueError as exc:
+                raise ExtractError(f"{json_file}: not valid JSON ({exc})") from exc
+            props = doc.get("properties", {})
+            dfn = props.get("definition", {})
+            trig_name, trig = next(iter((dfn.get("triggers") or {}).items()), (None, {}))
+            schema = ((trig.get("inputs") or {}).get("schema") or {})
+            required = set(schema.get("required", []))
+            inputs = [{"name": k, "title": v.get("title"), "type": v.get("type"), "required": k in required}
+                      for k, v in (schema.get("properties") or {}).items()]
+            summary = {
+                "name": wf.get("Name"),
+                "workflow_id": (wf.get("WorkflowId") or "").strip("{}").lower(),
+                "state": "on" if (wf.findtext("StateCode") or "").strip() == "1" else "off",
+                "trigger": trig_name,
+                "trigger_type": trig.get("type"),
+                "trigger_kind": trig.get("kind"),
+                "inputs": inputs,
+                "returns": _flow_response(dfn.get("actions")),
+                "actions": _flow_actions(dfn.get("actions")),
+                "connections": sorted((props.get("connectionReferences") or {}).keys()),
+            }
+            flows.append({"summary": {k: v for k, v in summary.items() if v not in (None, [])},
+                          "json": json.dumps(doc, indent=2, ensure_ascii=False) + "\n"})
+    return sorted(flows, key=lambda f: (f["summary"]["name"] or "").lower())
+
+
+def _safe_file_name(name: str) -> str:
+    cleaned = re.sub(r"[^\w.-]+", "_", name).strip("._")
+    return cleaned or "flow"
+
+
+def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, bytes]:
+    """Studio's own files from the .msapp, unchanged: {relative path: bytes}.
+
+    References/ (DataSources.json, Templates.json, Themes.json,
+    ModernThemes.json, Resources.json, ...) plus Properties.json and
+    Header.json. Studio keeps them as separate files; they are copied as they
+    are, not merged or reformatted.
+    """
+    out: dict[str, bytes] = {}
+    top = {n.lower(): n for n in STUDIO_TOP_FILES}
+    with _open_app(Path(source), app) as zf:
+        for info in zf.infolist():
+            name = info.filename.replace("\\", "/")
+            if not info.is_dir() and name.lower() in top:
+                if info.file_size > MAX_ENTRY_BYTES:
+                    raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to copy")
+                out[top[name.lower()]] = zf.read(info)
+                continue
+            if info.is_dir() or not name.lower().startswith(REFERENCES_DIR.lower() + "/"):
+                continue
+            rel = PurePosixPath(name).relative_to(PurePosixPath(name).parts[0])
+            if not rel.parts or any(p in ("", ".", "..") or ":" in p for p in rel.parts):
+                raise ExtractError(f"refusing an entry that would be written outside the output folder: {info.filename}")
+            if info.file_size > MAX_ENTRY_BYTES:
+                raise ExtractError(f"{info.filename}: {info.file_size} bytes; too large to copy")
+            out[f"{REFERENCES_DIR}/{rel}"] = zf.read(info)
+    return dict(sorted(out.items()))
+
+
+def reference_files(source: str | Path, app: App | None, *, catalog: bool = True,
+                    flows: bool = False, studio_files: bool = True,
+                    src: dict[str, str] | None = None) -> tuple[dict[str, str | bytes], list[str]]:
+    """The extra files to write next to the app's source, and warnings.
+
+    Returns ({relative path: text, or bytes to copy unchanged}, [warning]).
+    With `flows`, `src` (from read_src) is searched for "<flow>.Run(" to fill
+    each flow's `called_from`; a flow called there but not added to the app
+    gives a warning.
+    """
+    files: dict[str, str | bytes] = {}
+    if studio_files:
+        files.update(read_studio_files(source, app))
+    warnings: list[str] = []
+    props = _app_json(source, app, "Properties.json")
+    if any(isinstance(props.get(k), int) and props[k] > 0 for k in ("ParserErrorCount", "BindingErrorCount")):
+        warnings.append(f"Studio saved this app with {props.get('ParserErrorCount', 0)} parser error(s) and "
+                        f"{props.get('BindingErrorCount', 0)} binding error(s); Studio's App checker lists them")
+    added: set[str] = set()
+    if catalog or flows:
+        ds = read_data_sources(source, app)
+        added = {f.get("workflow_id", "") for f in ds["flows"]}
+    if catalog:
+        env = read_environment_variables(source)
+        if env:
+            # A table bound to a "table" variable takes the variable's display name.
+            by_name = {v.get("display_name"): v["schema_name"] for v in env if v.get("parameter") == "table"}
+            for t in ds["tables"]:
+                if t["name"] in by_name:
+                    t["environment_variable"] = by_name[t["name"]]
+            ds["environment_variables"] = env
+        body = {"generated_by": f"extract_msapp.py {__version__}",
+                "app": app.name if app else Path(source).stem, **ds}
+        files[CATALOG_FILE] = json.dumps(body, indent=2, ensure_ascii=False) + "\n"
+    if flows:
+        index = []
+        used: set[str] = set()
+        for f in read_solution_flows(source):
+            s = f["summary"]
+            file = _safe_file_name(s["name"] or s["workflow_id"]) + ".json"
+            n = 2
+            while file in used:
+                file = f"{_safe_file_name(s['name'])}_{n}.json"
+                n += 1
+            used.add(file)
+            files[f"{FLOWS_DIR}/{file}"] = f["json"]
+            call = re.compile(r"(?<![\w'])'?" + re.escape(s["name"] or "") + r"'?\.Run\(")
+            called_from = sorted(rel for rel, text in (src or {}).items() if s["name"] and call.search(text))
+            is_added = s.get("workflow_id") in added
+            index.append({**s, "file": file, "added_to_app": is_added, "called_from": called_from})
+            if called_from and not is_added:
+                warnings.append(f"{s['name']}.Run( is in {', '.join(called_from)}, but the flow isn't added "
+                                "to this app (Data > Add data > Power Automate), so that formula fails")
+        files[f"{FLOWS_DIR}/index.json"] = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+    return files, warnings
+
+
+# --- export summary ----------------------------------------------------------
+def read_solution_manifest(source: str | Path) -> dict | None:
+    """Name, version and managed state from a solution's solution.xml; None for an .msapp."""
+    with _open_zip(Path(source)) as zf:
+        if "solution.xml" not in zf.namelist():
+            return None
+        try:
+            root = ElementTree.fromstring(zf.read("solution.xml"))
+        except ElementTree.ParseError:
+            return None
+    m = root.find("SolutionManifest")
+    if m is None:
+        return None
+    label = m.find("LocalizedNames/LocalizedName")
+    return {
+        "name": (m.findtext("UniqueName") or "").strip(),
+        "display_name": label.get("description") if label is not None else None,
+        "version": (m.findtext("Version") or "").strip(),
+        "managed": (m.findtext("Managed") or "").strip() == "1",
+    }
+
+
+def _app_json(source: str | Path, app: App | None, name: str) -> dict:
+    try:
+        with _open_app(Path(source), app) as zf:
+            got = _read_json(zf, name)
+    except (ExtractError, ValueError):
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def _studio_time(text: str | None) -> str | None:
+    """Header.json's "MM/DD/YYYY HH:MM:SS" (UTC) as ISO 8601; unparseable text as is."""
+    if not text:
+        return None
+    try:
+        return datetime.strptime(text, "%m/%d/%Y %H:%M:%S").strftime("%Y-%m-%d %H:%M:%S UTC")
+    except ValueError:
+        return text
+
+
+def _md(text) -> str:
+    """Text safe inside a Markdown table cell."""
+    return str(text).replace("|", "\\|").replace("\n", " ")
+
+
+def summary_path(out: Path, summary: str | None, *, force: bool = False,
+                 taken: Iterable[str] = ()) -> Path:
+    """Where to write the summary: DIR/export-summary.md, or --summary PATH.
+
+    PATH is a .md file, or an existing folder (export-summary.md goes in it).
+    Like --out, an existing summary outside DIR is only replaced with --force.
+    `taken` holds the paths (relative to DIR) the export itself writes.
+    """
+    root = out.expanduser().resolve()
+    if summary is None:
+        path = root / SUMMARY_FILE
+    else:
+        path = Path(summary).expanduser()
+        if path.is_dir():
+            path = path / SUMMARY_FILE
+        elif path.suffix.lower() != ".md":
+            raise ExtractError(f"--summary {summary}: give a .md file or an existing folder")
+        path = path.resolve()
+    if root == path.parent or root in path.parents:
+        rel = path.relative_to(root).as_posix()
+        if rel in set(taken):
+            raise ExtractError(f"the summary would overwrite {rel}, a file of the export")
+    elif path.exists() and not force:
+        raise ExtractError(f"{path} exists; choose another --summary path, or pass --force to replace it")
+    return path
+
+
+def build_summary(source: str | Path, app: App, out: Path, written: list[Path],
+                  extra: dict, warnings: list[str], kept: list[str],
+                  extracted_at: datetime | None = None, summary_at: Path | None = None) -> str:
+    """export-summary.md: where the export came from, what was written, and what to watch for.
+
+    `summary_at` is where the summary will be written; when it is outside `out`,
+    the summary says where the app folder is, relative to itself.
+    """
+    path = Path(source)
+    extracted_at = extracted_at or datetime.now(timezone.utc)
+    header = _app_json(path, app, "Header.json")
+    props = _app_json(path, app, "Properties.json")
+    solution = read_solution_manifest(path)
+    mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+
+    rows = [("Export file", f"`{path.name}`"),
+            ("Export file modified", f"{mtime:%Y-%m-%d %H:%M} UTC (usually when it was downloaded, not exported)")]
+    if solution:
+        rows.append(("Solution", f"{solution['display_name'] or solution['name']} (`{solution['name']}`), "
+                                 f"version {solution['version']}, {'managed' if solution['managed'] else 'unmanaged'}"))
+    rows.append(("App", f"{app.display_name} (`{app.name}`)"))
+    if header.get("LastSavedDateTimeUTC"):
+        rows.append(("Last saved in Studio", _studio_time(header["LastSavedDateTimeUTC"])))
+    if app.version:
+        rows.append(("App version in solution", app.version))
+    if header.get("DocVersion"):
+        rows.append(("Studio document version", header["DocVersion"]))
+    rows.append(("Extracted", f"{extracted_at:%Y-%m-%d %H:%M:%S} UTC by `extract_msapp.py` {__version__}"))
+    root = out.expanduser().resolve()
+    elsewhere = summary_at is not None and summary_at.parent != root and root not in summary_at.parents
+    if elsewhere:
+        rows.append(("App folder", f"`{Path(os.path.relpath(root, summary_at.parent)).as_posix()}/` "
+                                   "(file paths below are relative to it)"))
+
+    lines = [f"# {app.display_name}: export summary", "",
+             f"Written by `extract_msapp.py` each time it extracts this app; don't edit it.", "",
+             "| | |", "|---|---|"]
+    lines += [f"| {k} | {_md(v)} |" for k, v in rows]
+
+    if props:
+        lines += ["", "## App settings (Properties.json)", ""]
+        w, h = props.get("DocumentLayoutWidth"), props.get("DocumentLayoutHeight")
+        if w and h:
+            fit = "on" if props.get("DocumentLayoutScaleToFit") else "off"
+            lines.append(f"- Screen size: {w} x {h}, {props.get('DocumentLayoutOrientation', '?')}, scale to fit {fit}")
+        if props.get("AppDescription"):
+            lines.append(f"- Description: {_md(props['AppDescription'])}")
+        deps = props.get("LibraryDependencies") or []
+        if isinstance(deps, str):  # Studio stores it as a JSON string
+            try:
+                deps = json.loads(deps)
+            except ValueError:
+                deps = []
+        libs = list(dict.fromkeys(d.get("LibraryLogicalName") for d in deps if isinstance(d, dict))) \
+            if isinstance(deps, list) else []  # one entry per component used, so drop repeats
+        if libs:
+            lines.append(f"- Component libraries: {', '.join(f'`{x}`' for x in libs if x)}")
+
+    rels = sorted(p.relative_to(root).as_posix() for p in written if root in p.parents)
+    screens = [r for r in rels if r.endswith(".pa.yaml") and "/" not in r and r != "App.pa.yaml"]
+    components = [r for r in rels if r.startswith("Components/")]
+    fx = [r for r in rels if r.endswith(".fx")]
+    lines += ["", "## Files", ""]
+    lines.append("- `App.pa.yaml`: App properties" + (f"; left in it: {', '.join(kept)}" if kept else ""))
+    if fx:
+        lines.append(f"- Formula files: {', '.join(f'`{r}`' for r in fx)}")
+    lines.append(f"- Screens ({len(screens)}): {', '.join(f'`{r}`' for r in screens) or 'none'}")
+    if components:
+        lines.append(f"- Components ({len(components)}): `Components/`")
+    if CATALOG_FILE in extra:
+        lines.append(f"- `{CATALOG_FILE}`: tables, columns, choices, flows and connectors by the names formulas "
+                     "use (a digest of `References/DataSources.json`)")
+    if any(r.startswith(f"{REFERENCES_DIR}/") for r in extra):
+        names = [r.split("/", 1)[1] for r in extra if r.startswith(f"{REFERENCES_DIR}/")]
+        lines.append(f"- `{REFERENCES_DIR}/`: Studio's files, unchanged: {', '.join(names)}")
+    top = [n for n in STUDIO_TOP_FILES if n in extra]
+    if top:
+        lines.append(f"- {', '.join(f'`{n}`' for n in top)}: Studio's files, unchanged")
+    if f"{FLOWS_DIR}/index.json" in extra:
+        lines.append(f"- `{FLOWS_DIR}/`: the solution's cloud flows; `{FLOWS_DIR}/index.json` summarizes each")
+
+    if CATALOG_FILE in extra:
+        cat = json.loads(extra[CATALOG_FILE])
+        if cat.get("tables"):
+            lines += ["", "## Tables", "", "| Name | Connector | Columns | Environment variable |", "|---|---|---|---|"]
+            for t in cat["tables"]:
+                lines.append(f"| {_md(t['name'])} | {_md(t.get('connector', ''))} | {len(t.get('columns', []))} "
+                             f"| {_md(t.get('environment_variable', ''))} |")
+        if cat.get("flows"):
+            lines += ["", "## Flows added to the app", ""]
+            for f in cat["flows"]:
+                ret = f.get("returns")
+                ret_text = f" returns {', '.join(ret)}" if isinstance(ret, dict) and ret else ""
+                lines.append(f"- `{f.get('call', f['name'])}`{ret_text}")
+        if cat.get("connectors"):
+            lines += ["", "## Connectors", ""]
+            lines += [f"- {_md(c['name'])} (`{c.get('connector', '')}`)" for c in cat["connectors"]]
+
+    if warnings:
+        lines += ["", "## Warnings", ""]
+        lines += [f"- {_md(w)}" for w in warnings]
+    return "\n".join(lines) + "\n"
 
 
 # --- splitting App properties -------------------------------------------------
@@ -261,14 +925,18 @@ def split_app_properties(app_yaml: str, wanted: dict[str, str]) -> tuple[str, di
 
 # --- writing ------------------------------------------------------------------
 def write_app(src: dict[str, str], out: Path, force: bool = False,
-              split: dict[str, str] | None = None) -> tuple[list[Path], list[str]]:
-    """Write `src` (from read_src) into `out`. Returns the files written and the App properties not split."""
+              split: dict[str, str] | None = None,
+              extra: dict[str, str | bytes] | None = None) -> tuple[list[Path], list[str]]:
+    """Write `src` (from read_src) and `extra` (from reference_files) into `out`.
+
+    Returns the files written and the App properties not split.
+    """
     if out.exists() and not out.is_dir():
         raise ExtractError(f"{out} exists and is not a folder")
     if out.is_dir() and any(out.iterdir()) and not force:
         raise ExtractError(f"{out} is not empty; choose a new folder, or pass --force to overwrite the files the export has")
 
-    files = dict(src)
+    files: dict[str, str | bytes] = dict(src)
     kept: list[str] = []
     if split and "App.pa.yaml" in files:
         files["App.pa.yaml"], fx, kept = split_app_properties(files["App.pa.yaml"], split)
@@ -276,6 +944,10 @@ def write_app(src: dict[str, str], out: Path, force: bool = False,
             if PurePosixPath(name).name != name or name in ("", ".", ".."):
                 raise ExtractError(f"--split file name {name!r} must be a plain file name")
         files.update(fx)
+    for rel in extra or {}:
+        if rel in files:
+            raise ExtractError(f"{rel} would overwrite a file of the app's source")
+    files.update(extra or {})
 
     root = out.resolve()
     written = []
@@ -284,7 +956,10 @@ def write_app(src: dict[str, str], out: Path, force: bool = False,
         if root != dest and root not in dest.parents:  # belt and braces; safe_relpath already checked
             raise ExtractError(f"refusing to write outside {out}: {rel}")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text, encoding="utf-8", newline="\n")
+        if isinstance(text, bytes):
+            dest.write_bytes(text)  # References/ files are copied unchanged
+        else:
+            dest.write_text(text, encoding="utf-8", newline="\n")
         written.append(dest)
     return written, kept
 
@@ -309,7 +984,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     ap.add_argument("--split-formulas", action="store_true", help=f'move App Formulas into "{DEFAULT_FORMULAS_FILE}"')
     ap.add_argument("--split", action="append", default=[], metavar="PROPERTY=FILE",
                     help="move another App property into its own .fx file (repeatable)")
-    ap.add_argument("--force", action="store_true", help="write into a non-empty folder, overwriting the export's files")
+    ap.add_argument("--no-catalog", action="store_true",
+                    help=f"don't write {CATALOG_FILE} (tables, columns, choices, flows added to the app)")
+    ap.add_argument("--no-studio-files", action="store_true",
+                    help=f"don't copy Studio's {REFERENCES_DIR}/, Properties.json and Header.json")
+    ap.add_argument("--flows", action="store_true",
+                    help=f"also write the solution's cloud flows to {FLOWS_DIR}/ (a solution .zip only)")
+    group = ap.add_mutually_exclusive_group()
+    group.add_argument("--summary", metavar="PATH",
+                       help=f"write the summary here (a .md file or an existing folder) instead of DIR/{SUMMARY_FILE}")
+    group.add_argument("--no-summary", action="store_true", help=f"don't write {SUMMARY_FILE}")
+    ap.add_argument("--force", action="store_true",
+                    help="write into a non-empty folder, overwriting the export's files (and an existing --summary file)")
     return ap.parse_args(argv)
 
 
@@ -327,12 +1013,32 @@ def main(argv: list[str]) -> int:
         split = parse_split(args.split, args.split_formulas)
         app = select_app(apps, args.app)
         src = read_src(args.source, app)
+        extra, warnings = reference_files(args.source, app, catalog=not args.no_catalog,
+                                          flows=args.flows, studio_files=not args.no_studio_files, src=src)
         out = Path(args.out).expanduser()
-        written, kept = write_app(src, out, force=args.force, split=split)
+        summary = None
+        if not args.no_summary:
+            summary = summary_path(out, args.summary, force=args.force,
+                                   taken=[*src, *extra, *split.values()])
+        written, kept = write_app(src, out, force=args.force, split=split, extra=extra)
+        if summary is not None:
+            summary.parent.mkdir(parents=True, exist_ok=True)
+            summary.write_text(build_summary(args.source, app, out, written, extra, warnings, kept,
+                                             summary_at=summary), encoding="utf-8", newline="\n")
     except ExtractError as exc:
         print(f"extract_msapp: {exc}", file=sys.stderr)
         return 2
     print(f"{app.display_name} ({app.name}): wrote {len(written)} file(s) to {out}")
+    if CATALOG_FILE in extra:
+        ds = json.loads(extra[CATALOG_FILE])
+        print(f"{CATALOG_FILE}: {len(ds['tables'])} table(s), {len(ds['flows'])} flow(s) added to the app"
+              + (f", {len(ds['environment_variables'])} environment variable(s)" if "environment_variables" in ds else ""))
+    if f"{FLOWS_DIR}/index.json" in extra:
+        print(f"{FLOWS_DIR}/: {len(json.loads(extra[FLOWS_DIR + '/index.json']))} flow(s) in the solution")
+    if summary is not None:
+        print(f"summary: {summary}")
+    for w in warnings:
+        print(f"warning: {w}", file=sys.stderr)
     if split and kept:
         print(f"App properties left in App.pa.yaml: {', '.join(kept)}")
     return 0

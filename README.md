@@ -74,12 +74,39 @@ python3 -I skills/canvas-modern-controls/scripts/extract_msapp.py Solution_1_0_0
 ```
 
 Writes the app's `Src/*.pa.yaml` (screens, `App.pa.yaml`, `Components/`) into a new or
-empty folder, using only the Python standard library; `--split-formulas` (which needs
+empty folder, using only the Python standard library.
+
+`export-summary.md` is always written. It records the export file and its modified time,
+the solution version, when the app was last saved in Studio, when it was extracted and by
+which version of the script, the screen size, a map of the files, and warnings: a flow
+that's called but not added to the app, or errors Studio saved with the app.
+
+Next to the YAML goes a `data-catalog.json` (turn it off with `--no-catalog`), a digest of
+`References/DataSources.json`. It lists each table and its
+columns under the names formulas use, any Dataverse choices, and each flow and connector
+added to the app, with its inputs, what it returns and the shape of the call. From a
+solution it also lists the environment variables, leaving out the values of secrets.
+`--flows` (solution `.zip` only) adds the solution's cloud flows in `flows/`: each
+definition, plus an `index.json` with each flow's trigger, inputs, returned fields,
+actions, whether it's added to the app, and which files call it. A flow that a formula
+calls but that isn't added to the app gives a warning.
+
+Studio's own files are copied unchanged, one file each as Studio keeps them: the
+`References/` folder (`DataSources.json`, `Templates.json`, `Themes.json`,
+`ModernThemes.json`, `Resources.json`), `Properties.json` (screen size, feature flags,
+component libraries, saved error counts) and `Header.json` (document version, last saved
+time). `--no-studio-files` leaves them out.
+
+Other options: `--split-formulas` (which needs
 PyYAML) moves the named formulas into `App Formulas.fx`, and `--split PROPERTY=FILE`
 does the same for another App property. It drops Studio's editor state, a byte order
 mark and CRLF line endings, and refuses entries that would land outside the folder. It
 doesn't merge into an existing copy of the app; keeping a repo in step with Studio
 needs a sync step that compares files and keeps local edits.
+
+`--summary PATH` writes the summary to a `.md` file or an existing folder outside the app
+folder, for projects that keep no Markdown there; it then says where the app folder is.
+Like `--out`, it won't replace an existing file without `--force`. `--no-summary` skips it.
 
 ## Credits and sources
 

@@ -180,7 +180,8 @@ def test_cli_writes_app_and_splits(msapp, tmp_path, capsys):
     out = tmp_path / "app"
     assert ex.main([str(msapp), "--out", str(out), "--split-formulas", "--split", "StartScreen=StartScreen.fx"]) == 0
     assert sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()) == [
-        "App Formulas.fx", "App.pa.yaml", "Components/cmp_Header.pa.yaml", "Home.pa.yaml", "StartScreen.fx"]
+        "App Formulas.fx", "App.pa.yaml", "Components/cmp_Header.pa.yaml", "Header.json", "Home.pa.yaml",
+        "StartScreen.fx", "data-catalog.json", "export-summary.md"]
     assert "Formulas" not in (out / "App.pa.yaml").read_text()
     assert "left in App.pa.yaml: OnStart" in capsys.readouterr().out
 
@@ -244,3 +245,280 @@ def test_checker_skips_apps_without_source(tmp_path, capsys):
     captured = capsys.readouterr()
     assert "skipped cat_sample_c3" in captured.err
     assert "3 file(s) checked" in captured.out
+
+
+# --- data sources, environment variables, flows --------------------------------
+import json  # noqa: E402
+
+WADL = """<application xmlns="http://wadl.dev.java.net/2009/02" xmlns:siena="http://schemas.microsoft.com/MicrosoftProjectSiena/WADL/2014/11" xmlns:service="urn:flows">
+  <grammars><jsonTypes xmlns="http://schemas.microsoft.com/MicrosoftProjectSiena/WADL/2014/11">
+    <base64Binary name="File_bytes_def" />
+    <object name="File_def"><property name="name" type="string" /><property name="contentBytes" typeRef="File_bytes_def" /></object>
+    <object name="ResponseActionOutput"><property name="link" type="string" /></object>
+  </jsonTypes></grammars>
+  <resources><resource path="/{connectionId}/triggers/manual/run">
+    <method name="POST" id="Run"><request>
+      <param style="query" name="api-version" type="xs:string" required="true" fixed="2015-02-01-preview" />
+      <representation mediaType="application/json">
+        <param style="plain" name="text" type="xs:string" required="true"><doc title="ProjectID" /></param>
+        <param style="plain" name="file" type="service:File_def"><doc title="File Content" /></param>
+        <param style="plain" name="text_1" type="xs:string" required="true"><doc title="EstimateID" /></param>
+      </representation>
+    </request>
+    <response><representation mediaType="application/json" element="service:ResponseActionOutput" /></response>
+    </method>
+  </resource></resources>
+</application>"""
+
+SP_META = json.dumps({"schema": {"items": {"properties": {
+    "ID": {"title": "ID", "type": "integer", "format": "int64", "x-ms-permission": "read-only"},
+    "Title": {"title": "Title", "type": "string", "x-ms-permission": "read-write"},
+    "SettingName": {"title": "Setting Name", "type": "string"},
+}}}})
+
+DV_TABLE = json.dumps({"EntityMetadata": json.dumps({"Attributes": [
+    {"LogicalName": "cr_title", "AttributeType": "String", "IsPrimaryName": True,
+     "RequiredLevel": {"Value": "ApplicationRequired"}, "IsValidForCreate": True, "IsValidForUpdate": True,
+     "DisplayName": {"UserLocalizedLabel": {"Label": "Title"}}},
+    {"LogicalName": "cr_virtual", "AttributeType": "String", "DisplayName": {"UserLocalizedLabel": None}},
+    {"LogicalName": "createdon", "AttributeType": "DateTime", "IsValidForCreate": False, "IsValidForUpdate": False,
+     "DisplayName": {"UserLocalizedLabel": {"Label": "Created On"}}},
+]})})
+
+DATA_SOURCES = {"DataSources": [
+    {"Type": "ConnectedDataSourceInfo", "Name": "App Settings", "ApiId": "/providers/microsoft.powerapps/apis/shared_sharepointonline",
+     "DatasetName": "https://example.sharepoint.com/sites/x", "TableName": "list-guid", "IsWritable": True,
+     "ConnectedDataSourceInfoNameMapping": {"ID": "ID", "Title": "Title", "SettingName": "Name (SettingName)"},
+     "DataEntityMetadataJson": {"list-guid": SP_META}},
+    {"Type": "NativeCDSDataSourceInfo", "Name": "Ideas", "LogicalName": "cr_idea", "EntitySetName": "cr_ideas",
+     "IsWritable": True, "TableDefinition": DV_TABLE, "NativeCDSDataSourceInfoNameMapping": {"cr_title": "Title"}},
+    {"Type": "OptionSetInfo", "Name": "cr_idea_statuscode", "DisplayName": "Status Reason (Ideas)",
+     "RelatedEntityName": "Ideas", "RelatedColumnInvariantName": "statuscode",
+     "OptionSetInfoNameMapping": {"1": "Active", "2": "Inactive"}},
+    {"Type": "StaticDataSourceInfo", "Name": "ComboBoxSample", "IsSampleData": True},
+    {"Type": "ViewInfo", "Name": "default.cds_cr_idea_views"},
+    {"Type": "ServiceInfo", "Name": "UploadProjectFile", "ApiId": "/providers/microsoft.powerapps/apis/shared_logicflows",
+     "WorkflowEntityId": "aaaa-1111", "WadlMetadata": {"WadlXml": WADL}},
+    {"Type": "ServiceInfo", "Name": "Broken", "ApiId": "/apis/shared_logicflows", "WadlMetadata": {"WadlXml": "<not xml"}},
+]}
+
+FLOW_JSON = {"properties": {
+    "connectionReferences": {"shared_sharepointonline": {}},
+    "definition": {
+        "triggers": {"manual": {"type": "Request", "kind": "PowerAppV2", "inputs": {"schema": {
+            "properties": {"text": {"title": "ProjectID", "type": "string"},
+                           "file": {"title": "File Content", "type": "object"}},
+            "required": ["text"]}}}},
+        "actions": {
+            "Compose": {"type": "Compose", "inputs": "@triggerBody()"},
+            "Scope": {"type": "Scope", "actions": {
+                "Create_file": {"type": "OpenApiConnection", "inputs": {"host": {
+                    "apiId": "/providers/Microsoft.PowerApps/apis/shared_sharepointonline", "operationId": "CreateFile"}}}}},
+            "Condition": {"type": "If", "actions": {}, "else": {"actions": {
+                "Respond": {"type": "Response", "inputs": {"schema": {"properties": {"link": {"type": "string"}}}}}}}},
+        }}}}
+
+
+def env_var(schema, display, type_code, parameter=None, value=None, secret=False):
+    xml = (f'<environmentvariabledefinition schemaname="{schema}"><displayname default="{display}" />'
+           f"<type>{type_code}</type><secretstore>{1 if secret else 0}</secretstore>"
+           + (f"<apiid>/providers/microsoft.powerapps/apis/shared_sharepointonline</apiid><parameterkey>{parameter}</parameterkey>" if parameter else "")
+           + "</environmentvariabledefinition>")
+    files = {f"environmentvariabledefinitions/{schema}/environmentvariabledefinition.xml": xml}
+    if value is not None:
+        files[f"environmentvariabledefinitions/{schema}/environmentvariablevalues.json"] = json.dumps(
+            {"environmentvariablevalues": {"environmentvariablevalue": {"value": value}}})
+    return files
+
+
+@pytest.fixture
+def full_solution(tmp_path):
+    app = msapp_bytes(extra={
+        "References\\DataSources.json": BOM + json.dumps(DATA_SOURCES).encode(),
+        "Src\\Upload.pa.yaml": b"Screens:\n  Upload:\n    Properties:\n      OnVisible: =UploadProjectFile.Run(1, 2)\n",
+        "Src\\Cleanup.pa.yaml": b"Screens:\n  Cleanup:\n    Properties:\n      OnVisible: ='Nightly / cleanup'.Run()\n",
+        "Header.json": json.dumps({"DocVersion": "1.349", "LastSavedDateTimeUTC": "12/03/2026 21:55:19"}).encode(),
+        "Properties.json": json.dumps({"DocumentLayoutWidth": 1366, "DocumentLayoutHeight": 768,
+                                       "DocumentLayoutOrientation": "landscape", "DocumentLayoutScaleToFit": False,
+                                       "ParserErrorCount": 1, "BindingErrorCount": 2,
+                                       "LibraryDependencies": json.dumps([{"LibraryLogicalName": "cr_library"}])}).encode(),
+    })
+    p = tmp_path / "Full_1_0_0_1.zip"
+    custom = """<ImportExportXml><Workflows>
+      <Workflow WorkflowId="{AAAA-1111}" Name="UploadProjectFile"><JsonFileName>/Workflows/UploadProjectFile-AAAA.json</JsonFileName><StateCode>1</StateCode></Workflow>
+      <Workflow WorkflowId="{BBBB-2222}" Name="Nightly / cleanup"><JsonFileName>/Workflows/Nightly-BBBB.json</JsonFileName><StateCode>0</StateCode></Workflow>
+      <Workflow WorkflowId="{CCCC-3333}" Name="Business rule"><JsonFileName>/Workflows/missing.xaml</JsonFileName></Workflow>
+    </Workflows><CanvasApps><CanvasApp><Name>cr_app_1</Name><DisplayName>The App</DisplayName></CanvasApp></CanvasApps></ImportExportXml>"""
+    with zipfile.ZipFile(p, "w") as zf:
+        zf.writestr("customizations.xml", custom)
+        zf.writestr("solution.xml", "<ImportExportXml><SolutionManifest><UniqueName>FullSolution</UniqueName>"
+                    '<LocalizedNames><LocalizedName description="Full Solution" languagecode="1033" /></LocalizedNames>'
+                    "<Version>1.0.0.1</Version><Managed>0</Managed></SolutionManifest></ImportExportXml>")
+        zf.writestr("CanvasApps/cr_app_1_DocumentUri.msapp", app)
+        zf.writestr("Workflows/UploadProjectFile-AAAA.json", json.dumps(FLOW_JSON))
+        zf.writestr("Workflows/Nightly-BBBB.json", json.dumps({"properties": {"definition": {
+            "triggers": {"Recurrence": {"type": "Recurrence"}}, "actions": {}}}}))
+        for files in (env_var("cr_Site", "Site", "100000004", "dataset", "https://example.sharepoint.com/sites/x"),
+                      env_var("cr_AppSettings", "App Settings", "100000004", "table", "list-guid"),
+                      env_var("cr_ApiKey", "API Key", "100000005", value="should-not-appear", secret=True)):
+            for name, text in files.items():
+                zf.writestr(name, text)
+    return p
+
+
+def test_data_sources_tables_choices_and_flows(full_solution):
+    app = ex.list_apps(full_solution)[0]
+    ds = ex.read_data_sources(full_solution, app)
+    assert [t["name"] for t in ds["tables"]] == ["App Settings", "Ideas"]
+    sp = ds["tables"][0]
+    assert sp["connector"] == "shared_sharepointonline" and sp["table"] == "list-guid"
+    assert {"name": "Name (SettingName)", "internal": "SettingName", "type": "string"} in sp["columns"]
+    assert {"name": "ID", "internal": "ID", "type": "integer", "format": "int64", "read_only": True} in sp["columns"]
+    dv = ds["tables"][1]
+    assert dv["columns"] == [
+        {"name": "Created On", "internal": "createdon", "type": "DateTime", "read_only": True},
+        {"name": "Title", "internal": "cr_title", "type": "String", "required": True, "primary_name": True}]
+    assert ds["choices"] == [{"name": "Status Reason (Ideas)", "table": "Ideas", "column": "statuscode",
+                              "options": ["Active", "Inactive"]}]
+    flow = next(f for f in ds["flows"] if f["name"] == "UploadProjectFile")
+    assert flow["call"] == "UploadProjectFile.Run(ProjectID, EstimateID, {file: ...})"
+    assert [i["name"] for i in flow["inputs"]] == ["text", "file", "text_1"]  # api-version is fixed, so left out
+    assert flow["inputs"][1]["type"] == {"name": "string", "contentBytes": "base64Binary"}
+    assert flow["returns"] == {"link": "string"}
+    assert next(f for f in ds["flows"] if f["name"] == "Broken") == {"name": "Broken", "connector": "shared_logicflows"}
+
+
+def test_environment_variables_hide_secrets(full_solution):
+    env = {v["schema_name"]: v for v in ex.read_environment_variables(full_solution)}
+    assert env["cr_Site"]["value"].startswith("https://") and env["cr_Site"]["type"] == "Data source"
+    assert env["cr_ApiKey"]["type"] == "Secret" and "value" not in env["cr_ApiKey"]
+
+
+def test_cli_writes_data_sources_by_default_and_flows_on_request(full_solution, tmp_path, capsys):
+    out = tmp_path / "app"
+    assert ex.main([str(full_solution), "--out", str(out), "--flows"]) == 0
+    ds = json.loads((out / "data-catalog.json").read_text())
+    assert ds["app"] == "cr_app_1"
+    assert ds["tables"][0]["environment_variable"] == "cr_AppSettings"
+    assert "should-not-appear" not in (out / "data-catalog.json").read_text()
+    index = json.loads((out / "flows" / "index.json").read_text())
+    assert [f["file"] for f in index] == ["Nightly_cleanup.json", "UploadProjectFile.json"]
+    upload = index[1]
+    assert upload["added_to_app"] is True and index[0]["added_to_app"] is False
+    assert upload["called_from"] == ["Upload.pa.yaml"] and index[0]["called_from"] == ["Cleanup.pa.yaml"]
+    assert upload["state"] == "on" and index[0]["state"] == "off"
+    assert [a["name"] for a in upload["actions"]] == ["Compose", "Scope", "Scope > Create_file", "Condition", "Condition > else > Respond"]
+    assert upload["actions"][2]["operation"] == "shared_sharepointonline/CreateFile"
+    assert upload["returns"] == {"link": "string"}
+    assert json.loads((out / "flows" / "UploadProjectFile.json").read_text()) == FLOW_JSON
+    captured = capsys.readouterr()
+    assert "2 table(s), 2 flow(s) added to the app" in captured.out
+    assert "Nightly / cleanup.Run( is in Cleanup.pa.yaml, but the flow isn't added" in captured.err
+    assert "UploadProjectFile.Run(" not in captured.err
+
+
+def test_cli_no_data_sources_and_flows_need_a_solution(msapp, tmp_path):
+    out = tmp_path / "a"
+    assert ex.main([str(msapp), "--out", str(out), "--no-catalog"]) == 0
+    assert not (out / "data-catalog.json").exists()
+    assert ex.main([str(msapp), "--out", str(tmp_path / "b"), "--flows"]) == 2
+    assert not (tmp_path / "b").exists()
+
+
+def test_msapp_without_references_gives_empty_lists(msapp):
+    assert ex.read_data_sources(msapp) == {"tables": [], "flows": []}
+    assert ex.read_environment_variables(msapp) == []
+
+
+def test_references_are_copied_unchanged(full_solution, tmp_path):
+    out = tmp_path / "app"
+    assert ex.main([str(full_solution), "--out", str(out)]) == 0
+    copied = (out / "References" / "DataSources.json").read_bytes()
+    assert copied == BOM + json.dumps(DATA_SOURCES).encode()  # byte order mark and all
+    assert ex.main([str(full_solution), "--out", str(tmp_path / "b"), "--no-studio-files"]) == 0
+    assert not (tmp_path / "b" / "References").exists()
+    assert (tmp_path / "b" / "data-catalog.json").exists()
+
+
+def test_references_that_escape_are_refused(tmp_path):
+    p = tmp_path / "bad.msapp"
+    p.write_bytes(msapp_bytes(extra={"References\\..\\..\\evil.json": b"{}"}))
+    with pytest.raises(ex.ExtractError, match="outside the output folder"):
+        ex.read_studio_files(p)
+    assert ex.main([str(p), "--out", str(tmp_path / "out")]) == 2
+    assert not (tmp_path / "out").exists()
+
+
+def test_studio_top_files_copied_unchanged(full_solution, tmp_path):
+    out = tmp_path / "app"
+    assert ex.main([str(full_solution), "--out", str(out)]) == 0
+    assert json.loads((out / "Properties.json").read_text())["ParserErrorCount"] == 1
+    assert json.loads((out / "Header.json").read_text())["DocVersion"] == "1.349"
+
+
+def test_export_summary(full_solution, tmp_path, capsys):
+    out = tmp_path / "app"
+    assert ex.main([str(full_solution), "--out", str(out), "--flows", "--split-formulas"]) == 0
+    md = (out / "export-summary.md").read_text()
+    assert md.startswith("# The App: export summary\n")
+    assert "| Solution | Full Solution (`FullSolution`), version 1.0.0.1, unmanaged |" in md
+    assert "| Last saved in Studio | 2026-12-03 21:55:19 UTC |" in md
+    assert f"by `extract_msapp.py` {ex.__version__}" in md
+    assert "(usually when it was downloaded, not exported)" in md
+    assert "- Screen size: 1366 x 768, landscape, scale to fit off" in md
+    assert "`cr_library`" in md
+    assert "- Formula files: `App Formulas.fx`" in md
+    assert "| App Settings | shared_sharepointonline | 3 | cr_AppSettings |" in md
+    assert "- `UploadProjectFile.Run(ProjectID, EstimateID, {file: ...})` returns link" in md
+    assert "1 parser error(s) and 2 binding error(s)" in md
+    assert "Nightly / cleanup.Run( is in Cleanup.pa.yaml" in md
+    assert "binding error(s)" in capsys.readouterr().err
+
+
+def test_summary_for_bare_msapp_without_extras(msapp, tmp_path):
+    out = tmp_path / "app"
+    assert ex.main([str(msapp), "--out", str(out), "--no-catalog", "--no-studio-files"]) == 0
+    md = (out / "export-summary.md").read_text()
+    assert "| Solution |" not in md and "## Tables" not in md and "## Warnings" not in md
+    assert not (out / "Header.json").exists()
+
+
+# --- where the summary goes -----------------------------------------------------
+def test_no_summary(msapp, tmp_path):
+    out = tmp_path / "app"
+    assert ex.main([str(msapp), "--out", str(out), "--no-summary"]) == 0
+    assert not (out / "export-summary.md").exists()
+
+
+def test_summary_and_no_summary_are_exclusive(msapp, tmp_path):
+    with pytest.raises(SystemExit):
+        ex.main([str(msapp), "--out", str(tmp_path / "a"), "--no-summary", "--summary", str(tmp_path / "s.md")])
+
+
+def test_summary_elsewhere_points_back_to_the_app(msapp, tmp_path):
+    out, docs = tmp_path / "repo" / "app", tmp_path / "repo" / "docs"
+    assert ex.main([str(msapp), "--out", str(out), "--summary", str(docs / "app-export.md")]) == 0
+    assert not (out / "export-summary.md").exists()
+    md = (docs / "app-export.md").read_text()
+    assert "| App folder | `../app/` (file paths below are relative to it) |" in md
+    assert "`Home.pa.yaml`" in md
+    # An existing folder gets export-summary.md inside it
+    assert ex.main([str(msapp), "--out", str(tmp_path / "b"), "--summary", str(docs)]) == 0
+    assert (docs / "export-summary.md").exists()
+
+
+def test_summary_path_is_not_overwritten_without_force(msapp, tmp_path):
+    target = tmp_path / "notes.md"
+    target.write_text("mine")
+    assert ex.main([str(msapp), "--out", str(tmp_path / "a"), "--summary", str(target)]) == 2
+    assert target.read_text() == "mine" and not (tmp_path / "a").exists()  # checked before anything is written
+    assert ex.main([str(msapp), "--out", str(tmp_path / "b"), "--summary", str(target), "--force"]) == 0
+    assert target.read_text().startswith("# Project App: export summary")
+
+
+def test_summary_path_must_be_markdown_and_not_an_export_file(msapp, tmp_path):
+    assert ex.main([str(msapp), "--out", str(tmp_path / "a"), "--summary", str(tmp_path / "x.txt")]) == 2
+    out = tmp_path / "b"
+    assert ex.main([str(msapp), "--out", str(out), "--split-formulas", "--split", "OnStart=Notes.md",
+                    "--summary", str(out / "Notes.md")]) == 2
+    assert not out.exists()

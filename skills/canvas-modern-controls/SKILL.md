@@ -56,6 +56,41 @@ in `Src/*.pa.yaml`. Don't unzip it by hand; first ask what the user wants:
   `StartScreen`, into its own `.fx` file. `DIR` must be new or empty; don't pass
   `--force` (overwrite the export's files) without the user's say-so. The
   checker skips `.fx` files, so split formulas aren't checked.
+- **Flows**: if the app calls Power Automate flows (`<Flow>.Run(` in its
+  formulas) and the export is a solution `.zip`, offer `--flows`. It writes
+  each flow's definition to `flows/` with a summary in `flows/index.json`, and
+  warns when a formula calls a flow that isn't added to the app (tell the user;
+  they add it in Studio under Data > Add data > Power Automate).
+
+Start with the extracted folder's `export-summary.md`. It says which export and
+solution version the files came from, when the app was last saved in Studio,
+the screen size (use it for "Target device" above), where everything is, and
+any warnings, such as a flow called but not added to the app, or errors Studio
+saved with the app. Pass the warnings on to the user. If the project keeps no
+Markdown in its app folder (check its CLAUDE.md or contributing notes), pass
+`--summary PATH` to put the summary elsewhere, such as `docs/`, or
+`--no-summary`. The summary is regenerated on each extraction, so it is never
+named `README.md`.
+
+The folder also has a `data-catalog.json` unless `--no-catalog` was passed.
+Before writing a formula that names a table, column, choice, flow or
+connector, look it up there and use its `name` exactly: that's the name Power
+Apps shows, which can differ from the internal name and can be
+disambiguated, such as `Name (SettingName)`. For a flow, copy the shape of its
+`call` line. Required inputs are positional, in the order listed, and any
+optional ones go in one record as the last argument, as in
+`UploadProjectFile.Run(ProjectID, EstimateID, {file: {name: f.Name, contentBytes: f.Value}})`.
+What the flow returns is a record, such as `PowerAppsToCSV.Run(json).linkoutput`.
+To find out what a flow does with its inputs, read its file in `flows/`.
+
+`References/`, `Properties.json` and `Header.json` are Studio's own files from
+the `.msapp`, copied unchanged and one file each, as Studio keeps them.
+`--no-studio-files` leaves them out. Read `data-catalog.json` rather than
+`References/DataSources.json`, which is long and nests JSON inside strings.
+Open the others only when needed: `ModernThemes.json` for the app's custom
+theme, `Templates.json` for the control versions in use, and `Resources.json`
+for the image and media names formulas can use. Don't edit them: they
+record the export, and nothing puts them back into the app.
 
 The script writes into a fresh folder only. It doesn't merge an export into a
 folder that already holds the app's source; for that, the user needs their own
