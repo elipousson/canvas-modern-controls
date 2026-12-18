@@ -469,13 +469,22 @@ def extract_archive(path: Path, tmp: Path) -> tuple[dict[Path, str], list[str]]:
     ex = load_extractor()
     labels: dict[Path, str] = {}
     try:
-        apps = ex.list_apps(path)
+        export = ex.Export(path)
+    except ex.ExtractError as exc:
+        return labels, [f"{path}: {exc}"]
+    with export:
+        return _extract_apps(ex, export, path, tmp, labels)
+
+
+def _extract_apps(ex, export, path: Path, tmp: Path, labels: dict[Path, str]) -> tuple[dict[Path, str], list[str]]:
+    try:
+        apps = ex.list_apps(export)
     except ex.ExtractError as exc:
         return labels, [f"{path}: {exc}"]
     errors: list[str] = []
     for i, app in enumerate(apps):
         try:
-            src = ex.read_src(path, app)
+            src = ex.read_src(export, app)
         except ex.NoSourceError:
             print(f"{path.name}: skipped {app.name}: no Src/*.pa.yaml (saved before Studio wrote YAML source)",
                   file=sys.stderr)

@@ -657,3 +657,32 @@ def test_called_from_matches_the_warning_check(full_solution, tmp_path):
                                           ("My Flow", "'My Flow'"), ("Bob's", "'Bob''s'")])
 def test_call_quotes_names_that_need_it(name, quoted):
     assert ex._call(name, "Run", []) == f"{quoted}.Run()"
+
+
+def test_main_opens_the_export_once(full_solution, tmp_path, monkeypatch):
+    """One extraction opens the solution once and decompresses the app's .msapp once."""
+    opened, decompressed = [], []
+    real_init, real_read = zipfile.ZipFile.__init__, zipfile.ZipFile.read
+
+    def init(self, file, *args, **kwargs):
+        if not hasattr(file, "read"):
+            opened.append(file)
+        real_init(self, file, *args, **kwargs)
+
+    def read(self, name, *args, **kwargs):
+        entry = name.filename if isinstance(name, zipfile.ZipInfo) else name
+        if entry.lower().endswith(".msapp"):
+            decompressed.append(entry)
+        return real_read(self, name, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "__init__", init)
+    monkeypatch.setattr(zipfile.ZipFile, "read", read)
+    assert ex.main([str(full_solution), "--out", str(tmp_path / "app"), "--flows"]) == 0
+    assert len(opened) == 1 and len(decompressed) == 1
+
+
+def test_export_closes_and_read_functions_still_take_a_path(full_solution):
+    with ex.Export(full_solution) as export:
+        [app] = ex.list_apps(export)
+        assert ex.read_src(export, app) == ex.read_src(full_solution, app)
+    assert export.zip.fp is None  # closed on exit

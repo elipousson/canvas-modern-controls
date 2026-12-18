@@ -138,13 +138,96 @@ def _is_msapp(zf: zipfile.ZipFile) -> bool:
     return any(n.replace("\\", "/").startswith("Src/") for n in zf.namelist())
 
 
-def _solution_info(zf: zipfile.ZipFile) -> dict[str, tuple[str, str]]:
+class Export:
+    """An export opened once for a whole run.
+
+    The solution .zip or .msapp stays open, and each app's inner .msapp,
+    customizations.xml and the app's JSON files are read at most once. Use it as
+    a context manager. Every public read_* function also takes a plain path and
+    then opens (and closes) an Export of its own.
+    """
+
+    def __init__(self, source: str | Path) -> None:
+        self.path = Path(source)
+        if self.path.is_dir():
+            raise ExtractError(f"{self.path} is a folder; it is already unpacked (point the checker at it directly)")
+        if not self.path.is_file():
+            raise ExtractError(f"{self.path}: no such file")
+        self.zip = _open_zip(self.path)
+        self.names = self.zip.namelist()
+        self.name_set = set(self.names)
+        self._apps: dict[str, zipfile.ZipFile] = {}
+        self._json: dict[tuple[str | None, str], object] = {}
+        self._customizations: ElementTree.Element | str | None = None
+        self._customizations_read = False
+
+    def __enter__(self) -> "Export":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def close(self) -> None:
+        for inner in self._apps.values():
+            inner.close()
+        self._apps.clear()
+        self.zip.close()
+
+    @property
+    def is_solution(self) -> bool:
+        return "customizations.xml" in self.name_set
+
+    def app_zip(self, app: App | None) -> zipfile.ZipFile:
+        """The app's .msapp as an open zip: the export itself, or its entry in a solution."""
+        if app is None or app.entry is None:
+            return self.zip
+        if app.entry not in self._apps:
+            data = _read_entry(self.zip, app.entry, MAX_APP_BYTES)
+            try:
+                self._apps[app.entry] = zipfile.ZipFile(io.BytesIO(data))
+            except zipfile.BadZipFile as exc:
+                raise ExtractError(f"{app.entry}: not a valid .msapp; the export may be damaged ({exc})") from exc
+        return self._apps[app.entry]
+
+    def app_json(self, app: App | None, name: str):
+        """A JSON file of the app's .msapp, parsed once; None if absent. Bad JSON raises ValueError."""
+        key = (app.entry if app else None, name.replace("\\", "/").lower())
+        if key not in self._json:
+            self._json[key] = _read_json(self.app_zip(app), name)
+        return self._json[key]
+
+    def customizations(self) -> ElementTree.Element | None:
+        """The solution's customizations.xml, parsed once; None for an .msapp."""
+        if not self._customizations_read:
+            self._customizations_read = True
+            if self.is_solution:
+                try:
+                    self._customizations = ElementTree.fromstring(
+                        _read_entry(self.zip, "customizations.xml", MAX_XML_BYTES))
+                except ElementTree.ParseError as exc:
+                    self._customizations = f"customizations.xml: {exc}"
+        if isinstance(self._customizations, str):
+            raise ExtractError(self._customizations)
+        return self._customizations
+
+
+@contextmanager
+def _as_export(source: str | Path | Export) -> Iterator[Export]:
+    """`source` itself if it is already an open Export; otherwise one opened for this call."""
+    if isinstance(source, Export):
+        yield source
+    else:
+        with Export(source) as export:
+            yield export
+
+
+def _solution_info(export: Export) -> dict[str, tuple[str, str]]:
     """Map logical name -> (display name, version) from customizations.xml, if present."""
-    if "customizations.xml" not in zf.namelist():
-        return {}
     try:
-        root = ElementTree.fromstring(_read_entry(zf, "customizations.xml", MAX_XML_BYTES))
-    except ElementTree.ParseError:
+        root = export.customizations()
+    except ExtractError:
+        return {}
+    if root is None:
         return {}
     info = {}
     for app in root.iter("CanvasApp"):
@@ -154,20 +237,16 @@ def _solution_info(zf: zipfile.ZipFile) -> dict[str, tuple[str, str]]:
     return info
 
 
-def list_apps(source: str | Path) -> list[App]:
+def list_apps(source: str | Path | Export) -> list[App]:
     """The canvas apps in a solution .zip, or the one app in an .msapp."""
-    path = Path(source)
-    if path.is_dir():
-        raise ExtractError(f"{path} is a folder; it is already unpacked (point the checker at it directly)")
-    if not path.is_file():
-        raise ExtractError(f"{path}: no such file")
-    with _open_zip(path) as zf:
-        msapps = [n for n in zf.namelist() if n.lower().endswith(".msapp")]
+    with _as_export(source) as export:
+        path = export.path
+        msapps = [n for n in export.names if n.lower().endswith(".msapp")]
         if not msapps:
-            if _is_msapp(zf):
+            if _is_msapp(export.zip):
                 return [App(path.stem, path.stem, "", None)]
             raise ExtractError(f"{path}: no canvas apps (.msapp) in this file")
-        info = _solution_info(zf)
+        info = _solution_info(export)
     apps = []
     for entry in sorted(msapps):
         name = re.sub(r"_DocumentUri\.msapp$", "", PurePosixPath(entry.replace("\\", "/")).name, flags=re.IGNORECASE)
@@ -220,22 +299,6 @@ def _to_text(raw: bytes) -> str:
     return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
 
 
-@contextmanager
-def _open_app(path: Path, app: App | None) -> Iterator[zipfile.ZipFile]:
-    """The app's .msapp as an open zip: the file itself, or the entry inside a solution."""
-    with _open_zip(path) as outer:
-        if app is None or app.entry is None:
-            yield outer
-            return
-        data = _read_entry(outer, app.entry, MAX_APP_BYTES)
-        try:
-            inner = zipfile.ZipFile(io.BytesIO(data))
-        except zipfile.BadZipFile as exc:
-            raise ExtractError(f"{app.entry}: not a valid .msapp; the export may be damaged ({exc})") from exc
-        with inner:
-            yield inner
-
-
 def _read_json(zf: zipfile.ZipFile, name: str):
     """A JSON entry, matching / or \\ separators; None if absent."""
     want = name.replace("\\", "/").lower()
@@ -245,12 +308,13 @@ def _read_json(zf: zipfile.ZipFile, name: str):
     return None
 
 
-def read_src(source: str | Path, app: App | None = None) -> dict[str, str]:
+def read_src(source: str | Path | Export, app: App | None = None) -> dict[str, str]:
     """Src/*.pa.yaml of one app as {relative path: text}. `app` from list_apps(); None for a bare .msapp."""
-    path = Path(source)
     out: dict[str, str] = {}
     unsafe: list[str] = []
-    with _open_app(path, app) as inner:
+    with _as_export(source) as export:
+        path = export.path
+        inner = export.app_zip(app)
         for info in inner.infolist():
             if info.is_dir() or not SRC_ENTRY.match(info.filename) or _is_skipped(info.filename):
                 continue
@@ -447,15 +511,15 @@ def _call(source: str, op: str | None, inputs: list[dict]) -> str:
     return f"{name}.{op or 'Run'}({', '.join(args)})"
 
 
-def read_data_sources(source: str | Path, app: App | None = None) -> dict:
+def read_data_sources(source: str | Path | Export, app: App | None = None) -> dict:
     """What the app's formulas can name: tables and their columns, choices, flows and connectors.
 
     Read from the .msapp's References/DataSources.json; sample data Studio adds
     for new controls is left out. Missing or unreadable metadata gives empty lists.
     """
-    with _open_app(Path(source), app) as zf:
+    with _as_export(source) as export:
         try:
-            raw = _read_json(zf, "References/DataSources.json") or {}
+            raw = export.app_json(app, "References/DataSources.json") or {}
         except ValueError:
             raw = {}
     tables, choices, flows, connectors = [], [], [], []
@@ -488,19 +552,14 @@ def read_data_sources(source: str | Path, app: App | None = None) -> dict:
 
 
 # --- solution: environment variables and flows ---------------------------------
-def _is_solution(zf: zipfile.ZipFile) -> bool:
-    return "customizations.xml" in zf.namelist()
-
-
-def read_environment_variables(source: str | Path) -> list[dict]:
+def read_environment_variables(source: str | Path | Export) -> list[dict]:
     """Environment variable definitions in a solution (values left out for secrets)."""
-    path = Path(source)
     out = []
-    with _open_zip(path) as zf:
-        if not _is_solution(zf):
+    with _as_export(source) as export:
+        if not export.is_solution:
             return out
-        names = zf.namelist()
-        for name in names:
+        zf, names = export.zip, export.name_set
+        for name in export.names:
             parts = name.split("/")
             if len(parts) != 3 or parts[0].lower() != "environmentvariabledefinitions" \
                     or parts[2].lower() != "environmentvariabledefinition.xml":
@@ -570,18 +629,14 @@ def _flow_response(actions):
     return None
 
 
-def read_solution_flows(source: str | Path) -> list[dict]:
+def read_solution_flows(source: str | Path | Export) -> list[dict]:
     """Cloud flows in a solution: {name, id, state, file text, summary}."""
-    path = Path(source)
     flows = []
-    with _open_zip(path) as zf:
-        if not _is_solution(zf):
-            raise ExtractError(f"{path.name}: flows are only in a solution .zip, not in an .msapp")
-        try:
-            root = ElementTree.fromstring(_read_entry(zf, "customizations.xml", MAX_XML_BYTES))
-        except ElementTree.ParseError as exc:
-            raise ExtractError(f"customizations.xml: {exc}") from exc
-        names = set(zf.namelist())
+    with _as_export(source) as export:
+        root = export.customizations()
+        if root is None:
+            raise ExtractError(f"{export.path.name}: flows are only in a solution .zip, not in an .msapp")
+        zf, names = export.zip, export.name_set
         for wf in root.iter("Workflow"):
             json_file = (wf.findtext("JsonFileName") or "").lstrip("/")
             if json_file not in names:
@@ -668,7 +723,7 @@ def run_calls(src: dict[str, str]) -> dict[str, list[str]]:
     return {k: sorted(v) for k, v in calls.items()}
 
 
-def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, bytes]:
+def read_studio_files(source: str | Path | Export, app: App | None = None) -> dict[str, bytes]:
     """Studio's own files from the .msapp, unchanged: {relative path: bytes}.
 
     References/ (DataSources.json, Templates.json, Themes.json,
@@ -678,7 +733,8 @@ def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, b
     """
     out: dict[str, bytes] = {}
     top = {n.lower(): n for n in STUDIO_TOP_FILES}
-    with _open_app(Path(source), app) as zf:
+    with _as_export(source) as export:
+        zf = export.app_zip(app)
         for info in zf.infolist():
             name = info.filename.replace("\\", "/")
             if not info.is_dir() and name.lower() in top:
@@ -693,7 +749,7 @@ def read_studio_files(source: str | Path, app: App | None = None) -> dict[str, b
     return dict(sorted(out.items()))
 
 
-def reference_files(source: str | Path, app: App | None, *, catalog: bool = True,
+def reference_files(source: str | Path | Export, app: App | None, *, catalog: bool = True,
                     flows: bool = False, studio_files: bool = True,
                     src: dict[str, str] | None = None) -> tuple[dict[str, str | bytes], list[str]]:
     """The extra files to write next to the app's source, and warnings.
@@ -703,6 +759,12 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
     flow added to the app gives a warning (this needs only the .msapp), and
     with `flows` it fills each flow's `called_from`.
     """
+    with _as_export(source) as export:
+        return _reference_files(export, app, catalog=catalog, flows=flows, studio_files=studio_files, src=src)
+
+
+def _reference_files(source: Export, app: App | None, *, catalog: bool, flows: bool, studio_files: bool,
+                     src: dict[str, str] | None) -> tuple[dict[str, str | bytes], list[str]]:
     files: dict[str, str | bytes] = {}
     if studio_files:
         files.update(read_studio_files(source, app))
@@ -729,7 +791,7 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
                     t["environment_variable"] = by_name[t["name"]]
             ds["environment_variables"] = env
         body = {"generated_by": f"extract_msapp.py {__version__}",
-                "app": app.name if app else Path(source).stem, **ds}
+                "app": app.name if app else source.path.stem, **ds}
         files[CATALOG_FILE] = json.dumps(body, indent=2, ensure_ascii=False) + "\n"
     if flows:
         index = []
@@ -750,13 +812,13 @@ def reference_files(source: str | Path, app: App | None, *, catalog: bool = True
 
 
 # --- export summary ----------------------------------------------------------
-def read_solution_manifest(source: str | Path) -> dict | None:
+def read_solution_manifest(source: str | Path | Export) -> dict | None:
     """Name, version and managed state from a solution's solution.xml; None for an .msapp."""
-    with _open_zip(Path(source)) as zf:
-        if "solution.xml" not in zf.namelist():
+    with _as_export(source) as export:
+        if "solution.xml" not in export.name_set:
             return None
         try:
-            root = ElementTree.fromstring(_read_entry(zf, "solution.xml"))
+            root = ElementTree.fromstring(_read_entry(export.zip, "solution.xml"))
         except ElementTree.ParseError:
             return None
     m = root.find("SolutionManifest")
@@ -771,10 +833,11 @@ def read_solution_manifest(source: str | Path) -> dict | None:
     }
 
 
-def _app_json(source: str | Path, app: App | None, name: str) -> dict:
+def _app_json(source: str | Path | Export, app: App | None, name: str) -> dict:
+    """A JSON object from the app's .msapp; {} if it is absent, unreadable or not an object."""
     try:
-        with _open_app(Path(source), app) as zf:
-            got = _read_json(zf, name)
+        with _as_export(source) as export:
+            got = export.app_json(app, name)
     except (ExtractError, ValueError):
         return {}
     return got if isinstance(got, dict) else {}
@@ -822,7 +885,7 @@ def summary_path(out: Path, summary: str | None, *, force: bool = False,
     return path
 
 
-def build_summary(source: str | Path, app: App, out: Path, written: list[Path],
+def build_summary(source: str | Path | Export, app: App, out: Path, written: list[Path],
                   extra: dict, warnings: list[str], kept: list[str],
                   extracted_at: datetime | None = None, summary_at: Path | None = None) -> str:
     """export-summary.md: where the export came from, what was written, and what to watch for.
@@ -830,11 +893,12 @@ def build_summary(source: str | Path, app: App, out: Path, written: list[Path],
     `summary_at` is where the summary will be written; when it is outside `out`,
     the summary says where the app folder is, relative to itself.
     """
-    path = Path(source)
+    with _as_export(source) as export:
+        header = _app_json(export, app, "Header.json")
+        props = _app_json(export, app, "Properties.json")
+        solution = read_solution_manifest(export)
+        path = export.path
     extracted_at = extracted_at or datetime.now(timezone.utc)
-    header = _app_json(path, app, "Header.json")
-    props = _app_json(path, app, "Properties.json")
-    solution = read_solution_manifest(path)
     mtime = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
 
     rows = [("Export file", f"`{path.name}`"),
@@ -1068,29 +1132,30 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 def main(argv: list[str]) -> int:
     args = parse_args(argv)
     try:
-        apps = list_apps(args.source)
-        if args.list:
-            for a in apps:
-                print(f"{a.name}\t{a.display_name}\t{a.version}")
-            return 0
-        if not args.out:
-            print("--out DIR is required (or use --list)", file=sys.stderr)
-            return 2
-        split = parse_split(args.split, args.split_formulas)
-        app = select_app(apps, args.app)
-        src = read_src(args.source, app)
-        extra, warnings = reference_files(args.source, app, catalog=not args.no_catalog,
-                                          flows=args.flows, studio_files=not args.no_studio_files, src=src)
-        out = Path(args.out).expanduser()
-        summary = None
-        if not args.no_summary:
-            summary = summary_path(out, args.summary, force=args.force,
-                                   taken=[*src, *extra, *split.values()])
-        written, kept = write_app(src, out, force=args.force, split=split, extra=extra)
-        if summary is not None:
-            summary.parent.mkdir(parents=True, exist_ok=True)
-            summary.write_text(build_summary(args.source, app, out, written, extra, warnings, kept,
-                                             summary_at=summary), encoding="utf-8", newline="\n")
+        with Export(args.source) as export:
+            apps = list_apps(export)
+            if args.list:
+                for a in apps:
+                    print(f"{a.name}\t{a.display_name}\t{a.version}")
+                return 0
+            if not args.out:
+                print("--out DIR is required (or use --list)", file=sys.stderr)
+                return 2
+            split = parse_split(args.split, args.split_formulas)
+            app = select_app(apps, args.app)
+            src = read_src(export, app)
+            extra, warnings = reference_files(export, app, catalog=not args.no_catalog, flows=args.flows,
+                                              studio_files=not args.no_studio_files, src=src)
+            out = Path(args.out).expanduser()
+            summary = None
+            if not args.no_summary:
+                summary = summary_path(out, args.summary, force=args.force,
+                                       taken=[*src, *extra, *split.values()])
+            written, kept = write_app(src, out, force=args.force, split=split, extra=extra)
+            if summary is not None:
+                summary.parent.mkdir(parents=True, exist_ok=True)
+                summary.write_text(build_summary(export, app, out, written, extra, warnings, kept,
+                                                 summary_at=summary), encoding="utf-8", newline="\n")
     except ExtractError as exc:
         print(f"extract_msapp: {exc}", file=sys.stderr)
         return 2
