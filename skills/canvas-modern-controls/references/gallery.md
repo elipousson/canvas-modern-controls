@@ -28,7 +28,9 @@ When generating a gallery:
 3. Put modern controls in the template: usually a single `GroupContainer@1.5.0`
    (AutoLayout) holding `ModernText` / `ModernBadge` / `ModernButton` /
    `ModernAvatar` / `ModernPersona` (see `people.md`). Use the container's `Fill` and `BorderColor` instead of a
-   `Rectangle`.
+   `Rectangle`. Don't position the row's controls with `X`: Studio can save it
+   as `0` on paste, which stacks the whole row at the left edge (see
+   `studio-errors.md`).
 4. For a flexible-height gallery, end the template container with a 1px
    "auto height" container and set the card's `Height` from its `Y`
    (see the `ListPage.yml` and `GridAndForm.yml` reference screens).
