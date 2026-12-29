@@ -86,10 +86,10 @@ More errors and fixes: `references/studio-errors.md`.
 | `Text@`, `Label@` | `ModernText@1.0.2` |
 | `Button@` | `ModernButton@1.0.0` |
 | `Badge@` | `ModernBadge@1.0.0` |
-| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.4`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.2` |
+| `TextInput@`, `NumberInput@`, `DatePicker@`, `ComboBox@` | `ModernTextInput@1.1.4`, `ModernNumberInput@1.1.2`, `ModernDatePicker@1.0.2`, `ModernCombobox@1.1.3` |
 | `Attachments@` | `ModernAttachments@1.3.0` (preview) |
 | `Progress@` | `ModernProgressBar@1.0.0` |
-| `Classic/Icon@` | `ModernIcon@1.1.1` (or icon-only `ModernButton`) |
+| `Classic/Icon@` | `ModernIcon@1.1.3` (or icon-only `ModernButton`) |
 | `Rectangle@` | `GroupContainer@1.5.0` with `Fill` / border |
 | `Image@` as an avatar | `ModernAvatar@1.1.0` |
 | Classic `Form@` + `TypedDataCard@` (no `Variant`) | The modern form (`Form@2.4.4` with `Variant: Modern`), or labelled-input components |
@@ -177,7 +177,7 @@ Screens:
                         Text: ="Status"
                         AccessibleLabel: =Self.Text
                   - cmb_Status_EditRequest:
-                      Control: ModernCombobox@1.1.2
+                      Control: ModernCombobox@1.1.3
                       Properties:
                         Items: =["Draft", "Submitted"]
                         SelectMultiple: =false

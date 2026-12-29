@@ -13,7 +13,7 @@ controls"). Use the new control for new work; update existing ones in Studio.
 | `TextInput@0.0.54` | `ModernTextInput@1.1.4` | `Default`, `Placeholder`, `Type: =TextInputType.SingleLine` / `Multiline` / `Password` / `Search`; output is `Text`; `MaxLength`, `Required`, `ValidationState`. `OnChange` fires on blur only; `TriggerOutput` (default `Keypress`; `Delayed` in forms) controls when `.Text` updates. |
 | `NumberInput@2.9.12` | `ModernNumberInput@1.1.2` | `Default`, `Value` (output), `Min`, `Max`, `Step`, `Precision: =DecimalPrecision.'2'`, `HintText`. `TriggerOutput` was removed; `OnChange` fires on blur and step clicks. |
 | `DatePicker@0.0.46` | `ModernDatePicker@1.0.2` | `SelectedDate`, `Format`, `StartDate`, `EndDate`, `Required`, `ValidationState`. |
-| `ComboBox@0.0.51`, `Dropdown` (classic) | `ModernCombobox@1.1.2` (multi-select, or a long list that needs search), `ModernDropdown@1.0.0` (single pick from a list), `ModernRadio@1.0.0` (a few options that should all be visible). See "Choosing a selection control" below | Combobox: `SelectMultiple` defaults to `true` (set `=false` for single select), `InputTextPlaceholder`, `ItemDisplayText` (replaces `Fields`), `DelayOutput` (replaces `TriggerOutput`), `DefaultSelectedItems`. Dropdown: `Default` (replaces `DefaultSelectedItems`). |
+| `ComboBox@0.0.51`, `Dropdown` (classic) | `ModernCombobox@1.1.3` (multi-select, or a long list that needs search), `ModernDropdown@1.0.0` (single pick from a list), `ModernRadio@1.0.0` (a few options that should all be visible). See "Choosing a selection control" below | Combobox: `SelectMultiple` defaults to `true` (set `=false` for single select), `InputTextPlaceholder`, `ItemDisplayText` (replaces `Fields`), `DelayOutput` (replaces `TriggerOutput`), `DefaultSelectedItems`. Dropdown: `Default` (replaces `DefaultSelectedItems`). |
 | Classic Checkbox / Toggle / Slider / Rating | `ModernCheckbox`, `ModernToggle`, `ModernSlider@1.0.0`, `ModernRating` | `Checked`, `OnCheck` / `OnUncheck`, `Label`. Slider: `Default` sets the start, `Value` is output. |
 | `Attachments@2.3.0` (classic) | `ModernAttachments@1.3.0` | Preview. Stages files; `Items`, `MaxAttachments`, `MaxAttachmentSize` (MB), `AcceptedFileTypes`, `Attachments` / `AttachmentsCount` / `IsUploading` outputs, `OnAddFile` (once per file), `OnRemoveFile`, `OnError`. Works outside a form; save with `Patch` or `SubmitForm`. See `attachments.md`. |
 | `Progress@1.1.34` | `ModernProgressBar@1.0.0` | Inputs: `Value` (default 50), `Max` (default 100), `Indeterminate`, `ProgressColor: =ProgressColor.Brand` / `Success` / `Warning` / `Error`, `Thickness: =ProgressThickness.Medium` / `Large`, `Shape: =ProgressShape.Rounded` / `Square`, `Tooltip`. No `ValidationState`, no `OnChange`, no label or percent text (add a `ModernText` or `ModernBadge`). **Don't read `.Max` or `.Value` from other controls** (one app broke when it did): repeat the formula or compute from data. |
@@ -22,7 +22,7 @@ controls"). Use the new control for new work; update existing ones in Studio.
 | Tabs built from a Gallery or buttons | `ModernTabList@1.0.2` | `Items`, `Default` (**a record from `Items`: `={Value: "Details"}`, not `="Details"`**; Microsoft's example is wrong; both `Items: =["Item1", "Item2"]` and `Items: =Table({Value: "Item1"}, {Value: "Item2"})` work in Studio (confirmed 2026-10-30) with `Default: ={Value: "Item1"}`), `Selected.Value`, `OnChange`, `Appearance: =TabListAppearance.*` (Transparent / Subtle / SubtleCircular / FilledCircular; not Underline or Filled). |
 | Classic `Form@2.4.4` (no `Variant`) + `TypedDataCard@1.0.7` | The modern form: still `Form@2.4.4`, with `Variant: Modern` (not a `ModernForm` control). See "The modern form" below | Same `DataSource` / `Item` / `DefaultMode: =FormMode.Edit` / `New` / `View`, same `SubmitForm` / `NewForm` / `EditForm` / `ViewForm` / `ResetForm`. Events `OnSuccess`, `OnFailure`, `OnReset`; outputs `Mode`, `Unsaved` (warn before leaving), `Updates`, `Valid`, `Error`, `ErrorKind`, `LastSubmit` (the saved record with its new ID). Only when a form is really needed; many apps use their own labelled-input components instead. |
 | `Image@2.2.3` for avatars | `ModernAvatar@1.1.0` | `Name`, `Image`, `Badge: =PresenceBadge.*`, `Shape: =AvatarShape.*`. Use `Image@2.2.3` only for real pictures: there is no modern Image. |
-| `Classic/Icon@2.5.0` | `ModernIcon@1.1.1` | `Icon: ="Delete"` (Fluent name; classic `Icon.*` values map automatically), `IconStyle: =IconStyle.Filled` / `Outline`, `IconColor`, `Rotation`, `OnSelect` (makes it a button), `AccessibleLabel`, `Tooltip`. Use `ModernButton` with `ButtonLayout.IconOnly` when it's clearly a button, and `ModernInformationButton@1.0.1` for help flyouts. |
+| `Classic/Icon@2.5.0` | `ModernIcon@1.1.3` | `Icon: ="Delete"` (Fluent name; classic `Icon.*` values map automatically), `IconStyle: =IconStyle.Filled` / `Outline`, `IconColor`, `Rotation`, `OnSelect` (makes it a button), `AccessibleLabel`, `Tooltip`. Use `ModernButton` with `ButtonLayout.IconOnly` when it's clearly a button, and `ModernInformationButton@1.0.1` for help flyouts. |
 | `Rectangle@2.3.0` (backgrounds, dividers, selection bars) | `GroupContainer@1.5.0` with `Fill` / border properties | A 1px-high container with `Fill` makes a divider. |
 | A hyperlink styled from a Label | `ModernLink@1.0.0` | `Text`, `Url`, `Type: =LinkAppearance.Default` / `Subtle`. |
 | Hand-built info cards | `ModernCard@1.3.0` | `Title`, `Subtitle`, `Description`, `Image`, `HeaderImage`, `OnSelect`. Only for simple tiles. See `card.md`. |
@@ -128,6 +128,21 @@ See "Updates since February 2026" below for the full tables.
   `RadiusTopLeft` / `RadiusTopRight` / `RadiusBottomLeft` / `RadiusBottomRight`
   (not `BorderRadius`, except on `ModernCard`, which keeps a single `BorderRadius`
   and has no `Radius*`).
+- **Don't copy a classic `Size` number unchanged; multiply it by about 1.33.** At
+  the same number, modern text is smaller. Matching screenshots of a classic
+  screen and its converted copy measured 1.32 to 1.35 times larger in the
+  classic one (`Label` against `ModernText` and `ModernButton`, Open Sans,
+  2026-12-29). That is the ratio of a point to a pixel, although Microsoft's
+  Text page describes `Size` as points. Nothing reports an error; the text just
+  comes out smaller.
+
+  | Classic `Size` | 10 | 11 | 12 | 13 | 14 | 16 | 18 |
+  |---|---|---|---|---|---|---|---|
+  | Modern `Size` | 13 | 15 | 16 | 17 | 19 | 21 | 24 |
+
+  Recheck heights computed from the text size (such as `=Self.Size * 2`), since
+  they grow with it. If the app keeps its sizes in a shared record, add a second
+  set for modern controls while both kinds are in use.
 - Use typed enums, not strings: `=ButtonAppearance.Primary`, not
   `="Primary"`; `=IconStyle.Filled`, not `="Filled"`;
   `=LabelPosition.After`; `=ValidationState.Error`;
@@ -137,7 +152,7 @@ See "Updates since February 2026" below for the full tables.
   `ModernAvatarGroup` take `=AvatarColor.Brand`; and the item columns of `Toolbar`).
   When unsure, check the docs table or `describe_control`.
 - The version in a Microsoft example is not the current one (the Combobox
-  example says `@1.0.0`; current is `@1.1.2`). In an existing app, use the
+  example says `@1.0.0`; current is `@1.1.3`). In an existing app, use the
   app's version; otherwise the newest in `control-versions.json`.
 - `ModernText` has no `Tooltip` property. Wrap in a control that has one or
   drop the tooltip (Studio error PA2108).

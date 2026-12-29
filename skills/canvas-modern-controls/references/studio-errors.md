@@ -17,6 +17,7 @@ The checker (`scripts/check_canvas_yaml.py`) flags the ones marked ✔.
 | Column `Text` rejects the formula | `ModernDataGridColumn` `Text` can't use `CountRows`, `Filter`, `LookUp`, `Sum` | Add the value to the grid's `Items` with `AddColumns`, use `ThisItem.Column` |
 | `'Content' isn't recognized` | Reading `Self.Content` on `ModernBadge` | Repeat the expression or use a variable |
 | `.Max` on a progress bar is gone | `ModernProgressBar` hides `Max` from other controls | Put the rule in a UDF; see `progress-bar.md` |
+| Pasted gallery row is stacked at the left edge, no error | Studio saved `X` as `0` for the row's controls, whether the pasted `X` was a plain number or a formula, and even inside a `ManualLayout` row container (seen in an app export 2026-12-29; cause unknown, and one gallery with plain-number `X` values pasted correctly). A plain-number `Width` as wide as the row was saved as `1` | Build the row from AutoLayout containers so nothing depends on `X`; see "Galleries" in `layout-pitfalls.md`. To confirm, export the app and read the saved `X` values |
 | Icon doesn't render ✔ | Name isn't a FluentIcon | `fluent-icons.md` |
 | Enum not found ✔ | `TabListAlignment.*` (docs only) or a wrong `TabListAppearance` value | `updates-2026.md`; use plain text for alignment |
 
